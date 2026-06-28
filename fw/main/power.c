@@ -15,6 +15,30 @@ static esp_err_t axp_rd(uint8_t reg, uint8_t *val)
     return s_axp ? i2c_master_transmit_receive(s_axp, &reg, 1, val, 1, 100) : ESP_FAIL;
 }
 
+static esp_err_t axp_wr(uint8_t reg, uint8_t val)
+{
+    uint8_t b[2] = { reg, val };
+    return s_axp ? i2c_master_transmit(s_axp, b, 2, 100) : ESP_FAIL;
+}
+
+// PEK 测试：打开全部 IRQ 使能（0x40~0x42），清掉旧标志（0x48~0x4A 写 1 清）
+void power_irq_enable(void)
+{
+    axp_wr(0x40, 0xFF); axp_wr(0x41, 0xFF); axp_wr(0x42, 0xFF);
+    axp_wr(0x48, 0xFF); axp_wr(0x49, 0xFF); axp_wr(0x4A, 0xFF);
+}
+
+// 读 IRQ 状态 0x48/0x49/0x4A → out[3]，并写回清标志（让下一次按键能再次锁存）
+void power_pek_read(uint8_t out[3])
+{
+    for (int i = 0; i < 3; i++) {
+        uint8_t v = 0;
+        if (axp_rd(0x48 + i, &v) != ESP_OK) v = 0;
+        out[i] = v;
+        if (v) axp_wr(0x48 + i, v);   // write-1-clear
+    }
+}
+
 void power_init(void)
 {
     if (!i2c_bus()) { ESP_LOGW(TAG, "I2C 总线未就绪"); return; }

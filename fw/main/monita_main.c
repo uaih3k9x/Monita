@@ -18,6 +18,7 @@
 #include "net.h"                 // wifi_start / poll_task / g_net
 #include "ota.h"                 // ota_task（OTA 自更新）
 #include "mood.h"                // 情绪模型 + MOODS + 共享情绪状态
+#include "buttons.h"             // BOOT(GPIO0)/PWR(PEK) 硬件按键
 #include "version.h"             // FW_VERSION
 #include "lvgl_ui.h"             // LVGL 设置页（本分支）
 
@@ -41,6 +42,7 @@ void app_main(void)
     power_init();               // 电源管理芯片（AXP2101，后台读电量）
     power_read();
     touch_init();               // 触摸（摸摸头）
+    buttons_init();             // 硬件按键（BOOT/PWR），需在 power_init 之后
     imu_init();                 // QMI8658 IMU（重力倾斜）
     lvgl_init();                // LVGL（设置页用，分时复用面板）
 
@@ -63,8 +65,9 @@ void app_main(void)
     bool  moving_prev = false; TickType_t shake_cd = 0;   // 运动检测（唤醒/摇一摇）
 
     // 翻页 + 手势：快速轻点=翻页，长按≥300ms/滑动=摸头（区分开）
-    int   page = 0;                             // 0=脸 1=数值页 2=媒体页(电子吧唧)
+    int   page = 0;                             // 0=脸 1=仪表盘 2=媒体页 3=设置（按键测试页已注释）
     bool  page_dirty = false;
+    int   boot_seen = g_boot_clicks, pwr_seen = g_pwr_clicks;   // 硬件键边沿消费基准
     bool  was_touch = false, moved = false;
     TickType_t down_t = 0; int down_x = 0, down_y = 0;
     TickType_t media_t0 = 0;
@@ -81,6 +84,18 @@ void app_main(void)
     static const mood_t PET_HI = {"pet", EYE_HAPPY, 48, 30, 28, 1.0f, false, false, true, false, false, "再摸摸~"};
 
     while (true) {
+        // ── 硬件按键：BOOT 短按=翻页，PWR 短按=回主屏(脸) ──
+        buttons_poll();
+        if (g_pwr_clicks != pwr_seen) {                 // PWR → 回脸
+            pwr_seen = g_pwr_clicks;
+            if (page != 0) { page = 0; page_dirty = true; pet = 0.0f; }
+        }
+        if (g_boot_clicks != boot_seen) {               // BOOT → 下一页
+            boot_seen = g_boot_clicks;
+            page = (page + 1) % 4;
+            page_dirty = true; pet = 0.0f;
+        }
+
         // ── 触摸手势：轻点翻页 vs 长按摸头 ──
         bool tnow = g_touched;
         if (tnow && !was_touch) { down_t = xTaskGetTickCount(); down_x = g_tx; down_y = g_ty; moved = false; }
@@ -88,7 +103,7 @@ void app_main(void)
         if (!tnow && was_touch) {                          // 松手
             bool tap = !moved && (xTaskGetTickCount() - down_t) < pdMS_TO_TICKS(300);
             if (page != 3 && tap) {                         // 设置页交给 LVGL；其余轻点翻页
-                page = (page + 1) % 4;                      // 脸→数值→吧唧→设置→脸
+                page = (page + 1) % 4;                      // 脸→仪表盘→吧唧→设置→脸
                 page_dirty = true;
                 pet = 0.0f;                                 // 翻页不算摸头
             }
@@ -157,6 +172,21 @@ void app_main(void)
             vTaskDelay(pdMS_TO_TICKS(15));
             continue;
         }
+#if 0   // ── 按键测试页（LVGL）：已注释收起；恢复时改回 1 并把 cycle 改回 %5、设置页移回 page 4 ──
+        if (page == 3) {
+            if (page_dirty) {
+                page_dirty = false;
+                display_bubble(""); display_battery(-1, false);
+                shown_bub[0] = 1; shown_bub[1] = 0; shown_bstate = -99;
+                display_clear();
+                lvgl_show_test();
+            }
+            lvgl_tick();
+            t++;
+            vTaskDelay(pdMS_TO_TICKS(15));
+            continue;
+        }
+#endif
         // ── 设置页（LVGL）：脸/数值/媒体仍裸渲染，这页交给 LVGL，分时复用面板 ──
         if (page == 3) {
             if (page_dirty) {
