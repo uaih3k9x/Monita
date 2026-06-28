@@ -44,12 +44,12 @@ void wifi_start(void)
     ESP_LOGI(TAG, "连 %s → 轮询 %s 驱动表情", WIFI_SSID, FACE_URL);
 }
 
-// 每 4s 拉 face.json → 交给 mood_update 驱动表情
+// 每 1s 拉 face.json → 交给 mood_update 驱动表情（路由器 daemon 也 1s 写，曲线每秒真动）
 void poll_task(void *arg)
 {
     while (true) {
         if (g_net) {
-            esp_http_client_config_t cfg = { .url = FACE_URL, .timeout_ms = 4000 };
+            esp_http_client_config_t cfg = { .url = FACE_URL, .timeout_ms = 1500 };
             esp_http_client_handle_t c = esp_http_client_init(&cfg);
             if (c && esp_http_client_open(c, 0) == ESP_OK) {
                 esp_http_client_fetch_headers(c);
@@ -67,7 +67,7 @@ void poll_task(void *arg)
             }
             if (c) esp_http_client_cleanup(c);
         }
-        vTaskDelay(pdMS_TO_TICKS(4000));
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
 

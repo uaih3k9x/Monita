@@ -102,7 +102,7 @@ void mood_update(cJSON *j)
     else if ((target == M_HAPPY || target == M_GRIN) && thr < 150000) {   // 没流量门槛 150k/s（后台/轻量也算闲）
         if (idle_polls < 9999) idle_polls++;
     } else idle_polls = 0;
-    if (idle_polls >= 75) target = M_SLEEPY;   // 75×4s ≈ 5min 打盹
+    if (idle_polls >= 300) target = M_SLEEPY;   // 300×1s ≈ 5min 打盹（poll 改 1s 后同步）
 
     // 防抖：新 mood 连续 2 次轮询稳定才切换（offline 立即生效）
     static int cand = M_HAPPY, cand_cnt = 0;
