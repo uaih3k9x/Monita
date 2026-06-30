@@ -31,9 +31,14 @@ static const char *TAG = "monita";
 #define TOUCH_UNLOCK_MS 15000                         // 包挂防误触：按键解锁触摸的有效时间
 #define TOUCH_HINT_MS 2600                             // 锁触摸时碰屏，提示气泡显示多久
 #define TOUCH_HINT_TEXT "按 BOOT 解锁触摸"
-#define TOUCH_MOTION_BLOCK_MS 1500                     // 晃动/移动后短暂屏蔽触摸
+#define TOUCH_MOTION_BLOCK_MS 900                      // 持续晃动后短暂屏蔽翻页/LVGL
+#define TOUCH_MOTION_CONFIRM_MS 180                    // 单次拿起不立刻锁，需连续运动确认
 #define TOUCH_MOTION_G_THR 0.08f                       // 加速度偏离 1g 的运动阈值
 #define TOUCH_MOTION_DELTA_THR 0.12f                   // 重力向量变化阈值，覆盖慢速摆动/翻转
+#define SHAKE_STRONG_G_THR 0.55f                       // 摇一摇强峰值阈值
+#define SHAKE_RELEASE_G_THR 0.28f                      // 回落到此阈值以下才允许计算下一次峰
+#define SHAKE_WINDOW_MS 700                            // 两次强峰需落在这个窗口里
+#define SHAKE_MIN_GAP_MS 120                           // 两次强峰的最小间隔，过滤单次拿起冲击
 
 static inline float frand(void) { return (float)esp_random() / (float)UINT32_MAX; }
 
@@ -69,6 +74,8 @@ void app_main(void)
     int   next_gaze = 80, gaze_hold = 0; float gx = 0.0f, gaze_target = 0.0f;
     float tilt = 0.0f;                          // 重力倾斜(IMU)→眼神横偏，低通平滑
     bool  moving_prev = false; TickType_t shake_cd = 0;   // 运动检测（唤醒/摇一摇）
+    TickType_t shake_window_until = 0, shake_first_t = 0;
+    bool shake_peak_latched = false;
 
     // 翻页 + 手势：快速轻点=翻页，长按≥300ms/滑动=摸头（区分开）
     int   page = 0;                             // 0=脸 1=仪表盘 2=媒体页 3=设置（按键测试页已注释）
@@ -77,7 +84,7 @@ void app_main(void)
     bool  was_touch = false, moved = false, ignore_touch_until_release = false;
     bool  touch_started_unlocked = false;
     TickType_t down_t = 0; int down_x = 0, down_y = 0;
-    TickType_t touch_unlock_until = 0, touch_hint_until = 0, touch_motion_block_until = 0;
+    TickType_t touch_unlock_until = 0, touch_hint_until = 0, touch_motion_block_until = 0, touch_motion_since = 0;
     bool touch_hint_active = false;
     bool touch_motion_seeded = false;
     float touch_motion_ax = 0.0f, touch_motion_ay = 0.0f, touch_motion_az = 1.0f;
@@ -100,7 +107,7 @@ void app_main(void)
         TickType_t now = xTaskGetTickCount();
         bool raw_touch = g_touched;
 
-        // 包挂防误触补强：设备正在晃动/被拿起时，触摸先静默一小段时间。
+        // 包挂防误触补强：连续晃动才短暂屏蔽翻页/LVGL，单次拿起不过度打断。
         if (g_imu_ok) {
             float tax, tay, taz;
             if (imu_read(&tax, &tay, &taz)) {
@@ -111,9 +118,15 @@ void app_main(void)
                             (tay - touch_motion_ay) * (tay - touch_motion_ay) +
                             (taz - touch_motion_az) * (taz - touch_motion_az))
                     : 0.0f;
-                if (touch_motion_seeded &&
-                    (g_motion > TOUCH_MOTION_G_THR || vec_motion > TOUCH_MOTION_DELTA_THR)) {
-                    touch_motion_block_until = now + pdMS_TO_TICKS(TOUCH_MOTION_BLOCK_MS);
+                bool motion = touch_motion_seeded &&
+                              (g_motion > TOUCH_MOTION_G_THR || vec_motion > TOUCH_MOTION_DELTA_THR);
+                if (motion) {
+                    if (touch_motion_since == 0) touch_motion_since = now;
+                    else if ((int32_t)(now - touch_motion_since) >= (int32_t)pdMS_TO_TICKS(TOUCH_MOTION_CONFIRM_MS)) {
+                        touch_motion_block_until = now + pdMS_TO_TICKS(TOUCH_MOTION_BLOCK_MS);
+                    }
+                } else {
+                    touch_motion_since = 0;
                 }
                 touch_motion_ax = tax; touch_motion_ay = tay; touch_motion_az = taz;
                 touch_motion_seeded = true;
@@ -340,7 +353,20 @@ void app_main(void)
             bool moving = mot > 0.06f;
             if (moving) mood_note_motion();               // 有动静 → 不打盹/解除久闲
             TickType_t now = xTaskGetTickCount();
-            if (mot > 0.55f && (int32_t)(now - shake_cd) > 0) {            // 摇一摇 → 哇！
+            bool shook = false;
+            if (mot < SHAKE_RELEASE_G_THR) shake_peak_latched = false;
+            if (mot > SHAKE_STRONG_G_THR && !shake_peak_latched &&
+                (int32_t)(now - shake_cd) > 0) {                           // 两次强峰才算摇一摇
+                shake_peak_latched = true;
+                if ((int32_t)(now - shake_window_until) >= 0) {
+                    shake_first_t = now;
+                    shake_window_until = now + pdMS_TO_TICKS(SHAKE_WINDOW_MS);
+                } else if ((int32_t)(now - shake_first_t) >= (int32_t)pdMS_TO_TICKS(SHAKE_MIN_GAP_MS)) {
+                    shook = true;
+                    shake_window_until = 0;
+                }
+            }
+            if (shook) {                                                   // 摇一摇 → 哇！
                 g_evt_mood = M_SURPRISED; strcpy(g_evt_bub, "哇！");
                 g_evt_until = now + pdMS_TO_TICKS(2000);
                 shake_cd = now + pdMS_TO_TICKS(2500);
