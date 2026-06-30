@@ -140,14 +140,14 @@ void app_main(void)
         }
         bool touch_window_open = ((int32_t)(now - touch_unlock_until) < 0);
         bool touch_motion_blocked = ((int32_t)(now - touch_motion_block_until) < 0);
-        if (touch_motion_blocked && raw_touch) ignore_touch_until_release = true;
+        bool locked_face_pet = !touch_window_open && page == 0;
+        if (touch_motion_blocked && raw_touch && !locked_face_pet) ignore_touch_until_release = true;
         bool touch_unlocked = touch_window_open && !touch_motion_blocked;
         lvgl_touch_enabled(touch_unlocked);
 
         // ── 触摸手势：轻点翻页 vs 长按摸头 ──
         // 锁触摸只锁翻页/LVGL；脸页仍允许长按/蹭屏摸头。轻点锁定脸页只提示解锁。
         if (!raw_touch) ignore_touch_until_release = false;
-        bool locked_face_pet = !touch_window_open && page == 0 && !touch_motion_blocked;
         bool tnow = (touch_unlocked || locked_face_pet) && raw_touch && !ignore_touch_until_release;
         if (tnow && !was_touch) {
             down_t = xTaskGetTickCount(); down_x = g_tx; down_y = g_ty; moved = false;
