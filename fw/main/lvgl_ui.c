@@ -4,6 +4,7 @@
 #include "touch.h"               // g_touched / g_tx / g_ty
 #include "net.h"                 // net_info
 #include "mood.h"                // g_stat
+#include "version.h"             // FW_VERSION
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 
@@ -11,6 +12,7 @@ volatile int  g_user_bright   = 70;
 volatile bool g_badge_refresh = false;
 volatile bool g_lvgl_exit     = false;
 
+static bool s_touch_enabled = false;        // 包挂默认锁触摸；由主循环按键解锁
 static lv_obj_t *s_dash, *s_settings;          // 两个屏
 static lv_obj_t *s_wifi;                        // 设置页 WiFi 标签
 static lv_obj_t *d_ra, *d_rl, *d_sa, *d_sl, *d_info, *d_chart;  // 仪表盘控件
@@ -31,7 +33,7 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 
 static void indev_cb(lv_indev_t *i, lv_indev_data_t *data)
 {
-    if (g_touched) { data->state = LV_INDEV_STATE_PRESSED; data->point.x = g_tx; data->point.y = g_ty; }
+    if (s_touch_enabled && g_touched) { data->state = LV_INDEV_STATE_PRESSED; data->point.x = g_tx; data->point.y = g_ty; }
     else data->state = LV_INDEV_STATE_RELEASED;
 }
 
@@ -266,8 +268,8 @@ static void wifi_timer(lv_timer_t *t)
     if (lv_screen_active() != s_settings) return;
     char ssid[40], ip[20]; int rssi;
     net_info(ssid, sizeof ssid, ip, sizeof ip, &rssi);
-    lv_label_set_text_fmt(s_wifi, "WiFi: %s\nIP: %s\nSignal: %d dBm",
-                          ssid[0] ? ssid : "-", ip[0] ? ip : "-", rssi);
+    lv_label_set_text_fmt(s_wifi, "WiFi: %s\nIP: %s\nSignal: %d dBm\nFW: v%d",
+                          ssid[0] ? ssid : "-", ip[0] ? ip : "-", rssi, FW_VERSION);
 }
 
 static void build_settings(void)
@@ -301,9 +303,10 @@ static void build_settings(void)
     lv_obj_add_event_cb(back, back_cb, LV_EVENT_CLICKED, NULL);
 
     s_wifi = lv_label_create(s_settings);
+    lv_obj_set_width(s_wifi, 380);
     lv_obj_set_style_text_align(s_wifi, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_wifi, LV_ALIGN_TOP_MID, 0, 235);
-    lv_label_set_text(s_wifi, "WiFi: ...");
+    lv_label_set_text_fmt(s_wifi, "WiFi: ...\nFW: v%d", FW_VERSION);
 }
 
 void lvgl_init(void)
@@ -329,4 +332,5 @@ void lvgl_init(void)
 
 void lvgl_show_dash(void)     { lv_screen_load(s_dash);     lv_obj_invalidate(s_dash); }
 void lvgl_show_settings(void) { lv_screen_load(s_settings); lv_obj_invalidate(s_settings); }
+void lvgl_touch_enabled(bool enabled) { s_touch_enabled = enabled; }
 void lvgl_tick(void)          { lv_timer_handler(); }

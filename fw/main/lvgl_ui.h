@@ -10,4 +10,5 @@ void lvgl_init(void);          // 初始化 LVGL + 显示/触摸 + 构建仪表�
 void lvgl_show_dash(void);     // 切到仪表盘屏并标脏
 void lvgl_show_settings(void); // 切到设置屏并标脏
 // void lvgl_show_test(void);  // 按键诊断屏（已注释，见 lvgl_ui.c 的 #if 0）
+void lvgl_touch_enabled(bool enabled); // 触摸总闸：包挂锁屏时让 LVGL 也忽略触摸
 void lvgl_tick(void);          // 在 LVGL 页每帧调：lv_timer_handler

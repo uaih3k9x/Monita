@@ -28,6 +28,11 @@ static const char *TAG = "monita";
 #define MEDIA_TIMEOUT_MS 45000                        // 媒体页停留上限（烧屏保护，自动回脸）
 #define BRIGHT_NORMAL 70                              // 常态亮度（省电，原来 100）
 #define BRIGHT_SLEEPY 28                              // sleepy 时再暗
+#define TOUCH_UNLOCK_MS 15000                         // 包挂防误触：按键解锁触摸的有效时间
+#define TOUCH_HINT_MS 2600                             // 锁触摸时碰屏，提示气泡显示多久
+#define TOUCH_MOTION_BLOCK_MS 1500                     // 晃动/移动后短暂屏蔽触摸
+#define TOUCH_MOTION_G_THR 0.08f                       // 加速度偏离 1g 的运动阈值
+#define TOUCH_MOTION_DELTA_THR 0.12f                   // 重力向量变化阈值，覆盖慢速摆动/翻转
 
 static inline float frand(void) { return (float)esp_random() / (float)UINT32_MAX; }
 
@@ -68,8 +73,12 @@ void app_main(void)
     int   page = 0;                             // 0=脸 1=仪表盘 2=媒体页 3=设置（按键测试页已注释）
     bool  page_dirty = false;
     int   boot_seen = g_boot_clicks, pwr_seen = g_pwr_clicks;   // 硬件键边沿消费基准
-    bool  was_touch = false, moved = false;
+    bool  was_touch = false, raw_was_touch = false, moved = false, ignore_touch_until_release = false;
     TickType_t down_t = 0; int down_x = 0, down_y = 0;
+    TickType_t touch_unlock_until = 0, touch_hint_until = 0, touch_motion_block_until = 0;
+    bool touch_hint_active = false;
+    bool touch_motion_seeded = false;
+    float touch_motion_ax = 0.0f, touch_motion_ay = 0.0f, touch_motion_az = 1.0f;
     TickType_t media_t0 = 0;
     uint8_t *media = NULL; int media_w = 0, media_h = 0, media_nf = 0, media_fi = 0;  // 媒体页(.m8g)播放
     TickType_t media_next = 0;
@@ -86,18 +95,65 @@ void app_main(void)
     while (true) {
         // ── 硬件按键：BOOT 短按=翻页，PWR 短按=回主屏(脸) ──
         buttons_poll();
+        TickType_t now = xTaskGetTickCount();
+        bool raw_touch = g_touched;
+
+        // 包挂防误触补强：设备正在晃动/被拿起时，触摸先静默一小段时间。
+        if (g_imu_ok) {
+            float tax, tay, taz;
+            if (imu_read(&tax, &tay, &taz)) {
+                float amag = sqrtf(tax * tax + tay * tay + taz * taz);
+                float g_motion = fabsf(amag - 1.0f);
+                float vec_motion = touch_motion_seeded
+                    ? sqrtf((tax - touch_motion_ax) * (tax - touch_motion_ax) +
+                            (tay - touch_motion_ay) * (tay - touch_motion_ay) +
+                            (taz - touch_motion_az) * (taz - touch_motion_az))
+                    : 0.0f;
+                if (touch_motion_seeded &&
+                    (g_motion > TOUCH_MOTION_G_THR || vec_motion > TOUCH_MOTION_DELTA_THR)) {
+                    touch_motion_block_until = now + pdMS_TO_TICKS(TOUCH_MOTION_BLOCK_MS);
+                }
+                touch_motion_ax = tax; touch_motion_ay = tay; touch_motion_az = taz;
+                touch_motion_seeded = true;
+            }
+        }
+
+        bool was_unlocked = ((int32_t)(now - touch_unlock_until) < 0);
         if (g_pwr_clicks != pwr_seen) {                 // PWR → 回脸
             pwr_seen = g_pwr_clicks;
+            touch_unlock_until = now + pdMS_TO_TICKS(TOUCH_UNLOCK_MS);
+            touch_hint_active = false;
+            if (raw_touch) ignore_touch_until_release = true;
             if (page != 0) { page = 0; page_dirty = true; pet = 0.0f; }
         }
         if (g_boot_clicks != boot_seen) {               // BOOT → 下一页
             boot_seen = g_boot_clicks;
-            page = (page + 1) % 4;
-            page_dirty = true; pet = 0.0f;
+            touch_unlock_until = now + pdMS_TO_TICKS(TOUCH_UNLOCK_MS);
+            touch_hint_active = false;
+            if (raw_touch) ignore_touch_until_release = true;
+            if (was_unlocked) {
+                page = (page + 1) % 4;
+                page_dirty = true; pet = 0.0f;
+            }
         }
+        bool touch_window_open = ((int32_t)(now - touch_unlock_until) < 0);
+        bool touch_motion_blocked = ((int32_t)(now - touch_motion_block_until) < 0);
+        if (touch_motion_blocked && raw_touch) ignore_touch_until_release = true;
+        bool touch_unlocked = touch_window_open && !touch_motion_blocked;
+        lvgl_touch_enabled(touch_unlocked);
 
         // ── 触摸手势：轻点翻页 vs 长按摸头 ──
-        bool tnow = g_touched;
+        if (!touch_window_open && raw_touch && !raw_was_touch) {
+            touch_hint_until = now + pdMS_TO_TICKS(TOUCH_HINT_MS);
+            touch_hint_active = true;
+            if (page == 0) {
+                display_bubble("按 BOOT 解锁触摸");
+                strncpy(shown_bub, "按 BOOT 解锁触摸", sizeof shown_bub - 1);
+                shown_bub[sizeof shown_bub - 1] = 0;
+            }
+        }
+        if (!raw_touch) ignore_touch_until_release = false;
+        bool tnow = touch_unlocked && raw_touch && !ignore_touch_until_release;
         if (tnow && !was_touch) { down_t = xTaskGetTickCount(); down_x = g_tx; down_y = g_ty; moved = false; }
         if (tnow && (abs(g_tx - down_x) > 40 || abs(g_ty - down_y) > 40)) moved = true;
         if (!tnow && was_touch) {                          // 松手
@@ -109,6 +165,7 @@ void app_main(void)
             }
         }
         was_touch = tnow;
+        raw_was_touch = raw_touch;
 
         // 摸摸头：只有在脸页、且按住超过 300ms（非轻点）才累积愉悦
         bool holding = tnow && page == 0 && (xTaskGetTickCount() - down_t) >= pdMS_TO_TICKS(300);
@@ -223,7 +280,12 @@ void app_main(void)
             shown_bub[0] = 1; shown_bub[1] = 0;
         } else {
             // 想显示的气泡：连不上 / 事件 / 网络层动态气泡
-            const char *want = offline ? "连不上…" : evt ? g_evt_bub : g_dyn_bub;
+            if (touch_hint_active && (int32_t)(xTaskGetTickCount() - touch_hint_until) >= 0) {
+                touch_hint_active = false;
+                shown_bub[0] = 1; shown_bub[1] = 0;       // 提示到期后强制恢复网络气泡
+            }
+            const char *want = touch_hint_active ? "按 BOOT 解锁触摸"
+                             : offline ? "连不上…" : evt ? g_evt_bub : g_dyn_bub;
             if (strncmp(want, shown_bub, sizeof shown_bub) != 0) {   // 台词变了 → 刷气泡
                 strncpy(shown_bub, want, sizeof shown_bub - 1);
                 shown_bub[sizeof shown_bub - 1] = 0;

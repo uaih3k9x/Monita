@@ -1,4 +1,4 @@
-// 显示层：CO5300 面板 + 分块推屏 + SDF 画眼 + 字库 + 气泡/电量/数值页
+// 显示层：CO5300 面板 + 分块推屏 + SDF 画眼 + 字库 + 气泡/电量/媒体
 // 拥有面板句柄、PSRAM 缓冲、几何常量；对外只暴露高层"画什么"的接口。
 #pragma once
 #include <stdbool.h>
@@ -14,7 +14,7 @@ void display_clear(void);
 void display_face(const mood_t *m, int t, float by, float gx, float openK);
 void display_bubble(const char *s);              // 空串=清气泡带
 void display_battery(int pct, bool charging);    // pct<0=清除
-void display_stats(void);                        // 数值页（标题含版本号 + 蜂窝指标）
+void display_stats(void);                        // legacy 手搓数值页；当前 page1 已由 LVGL 仪表盘接管
 bool display_image(const uint8_t *raw, size_t len); // 媒体页：直接 blit 466×466 RGB565 原始数据
 void display_blit(const uint8_t *px, int x, int y, int w, int h);  // 把 w×h RGB565 块推到 (x,y)（媒体帧）
 void display_blit_fit(const uint8_t *px, int w, int h);            // 最近邻放大铺满屏（媒体帧：小源大显示）
