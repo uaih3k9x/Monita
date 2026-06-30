@@ -30,6 +30,7 @@ static const char *TAG = "monita";
 #define BRIGHT_SLEEPY 28                              // sleepy 时再暗
 #define TOUCH_UNLOCK_MS 15000                         // 包挂防误触：按键解锁触摸的有效时间
 #define TOUCH_HINT_MS 2600                             // 锁触摸时碰屏，提示气泡显示多久
+#define TOUCH_HINT_TEXT "按 BOOT 解锁触摸"
 #define TOUCH_MOTION_BLOCK_MS 1500                     // 晃动/移动后短暂屏蔽触摸
 #define TOUCH_MOTION_G_THR 0.08f                       // 加速度偏离 1g 的运动阈值
 #define TOUCH_MOTION_DELTA_THR 0.12f                   // 重力向量变化阈值，覆盖慢速摆动/翻转
@@ -73,7 +74,8 @@ void app_main(void)
     int   page = 0;                             // 0=脸 1=仪表盘 2=媒体页 3=设置（按键测试页已注释）
     bool  page_dirty = false;
     int   boot_seen = g_boot_clicks, pwr_seen = g_pwr_clicks;   // 硬件键边沿消费基准
-    bool  was_touch = false, raw_was_touch = false, moved = false, ignore_touch_until_release = false;
+    bool  was_touch = false, moved = false, ignore_touch_until_release = false;
+    bool  touch_started_unlocked = false;
     TickType_t down_t = 0; int down_x = 0, down_y = 0;
     TickType_t touch_unlock_until = 0, touch_hint_until = 0, touch_motion_block_until = 0;
     bool touch_hint_active = false;
@@ -143,32 +145,34 @@ void app_main(void)
         lvgl_touch_enabled(touch_unlocked);
 
         // ── 触摸手势：轻点翻页 vs 长按摸头 ──
-        if (!touch_window_open && raw_touch && !raw_was_touch) {
-            touch_hint_until = now + pdMS_TO_TICKS(TOUCH_HINT_MS);
-            touch_hint_active = true;
-            if (page == 0) {
-                display_bubble("按 BOOT 解锁触摸");
-                strncpy(shown_bub, "按 BOOT 解锁触摸", sizeof shown_bub - 1);
-                shown_bub[sizeof shown_bub - 1] = 0;
-            }
-        }
+        // 锁触摸只锁翻页/LVGL；脸页仍允许长按/蹭屏摸头。轻点锁定脸页只提示解锁。
         if (!raw_touch) ignore_touch_until_release = false;
-        bool tnow = touch_unlocked && raw_touch && !ignore_touch_until_release;
-        if (tnow && !was_touch) { down_t = xTaskGetTickCount(); down_x = g_tx; down_y = g_ty; moved = false; }
+        bool locked_face_pet = !touch_window_open && page == 0 && !touch_motion_blocked;
+        bool tnow = (touch_unlocked || locked_face_pet) && raw_touch && !ignore_touch_until_release;
+        if (tnow && !was_touch) {
+            down_t = xTaskGetTickCount(); down_x = g_tx; down_y = g_ty; moved = false;
+            touch_started_unlocked = touch_unlocked;
+        }
         if (tnow && (abs(g_tx - down_x) > 40 || abs(g_ty - down_y) > 40)) moved = true;
         if (!tnow && was_touch) {                          // 松手
             bool tap = !moved && (xTaskGetTickCount() - down_t) < pdMS_TO_TICKS(300);
-            if (page != 3 && tap) {                         // 设置页交给 LVGL；其余轻点翻页
+            if (touch_started_unlocked && page != 3 && tap) { // 设置页交给 LVGL；其余轻点翻页
                 page = (page + 1) % 4;                      // 脸→仪表盘→吧唧→设置→脸
                 page_dirty = true;
                 pet = 0.0f;                                 // 翻页不算摸头
+            } else if (!touch_started_unlocked && page == 0 && tap) {
+                touch_hint_until = now + pdMS_TO_TICKS(TOUCH_HINT_MS);
+                touch_hint_active = true;
+                display_bubble(TOUCH_HINT_TEXT);
+                strncpy(shown_bub, TOUCH_HINT_TEXT, sizeof shown_bub - 1);
+                shown_bub[sizeof shown_bub - 1] = 0;
             }
         }
         was_touch = tnow;
-        raw_was_touch = raw_touch;
 
         // 摸摸头：只有在脸页、且按住超过 300ms（非轻点）才累积愉悦
         bool holding = tnow && page == 0 && (xTaskGetTickCount() - down_t) >= pdMS_TO_TICKS(300);
+        if (holding) touch_hint_active = false;
         if (holding) pet += 0.06f; else pet -= 0.025f;
         if (pet < 0.0f) pet = 0.0f; else if (pet > 1.3f) pet = 1.3f;
         const bool petting = pet > 0.18f;
@@ -284,7 +288,7 @@ void app_main(void)
                 touch_hint_active = false;
                 shown_bub[0] = 1; shown_bub[1] = 0;       // 提示到期后强制恢复网络气泡
             }
-            const char *want = touch_hint_active ? "按 BOOT 解锁触摸"
+            const char *want = touch_hint_active ? TOUCH_HINT_TEXT
                              : offline ? "连不上…" : evt ? g_evt_bub : g_dyn_bub;
             if (strncmp(want, shown_bub, sizeof shown_bub) != 0) {   // 台词变了 → 刷气泡
                 strncpy(shown_bub, want, sizeof shown_bub - 1);
