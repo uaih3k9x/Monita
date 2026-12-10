@@ -315,11 +315,18 @@ static void dash_update(lv_timer_t *t)
     (void)t;
     if (lv_screen_active() != s_dash) return;            // 只在仪表盘屏更新
 
-    // 顶部状态胶囊
-    lv_label_set_text_fmt(d_pill_lbl, "%s  B%s  %dC",
-                          g_stat.mode[0] ? g_stat.mode : "-",
-                          g_stat.band[0] ? g_stat.band : "-",
-                          g_stat.temp);
+    // 顶部状态胶囊（运营商 · 频段 · PCI · 温度）
+    if (g_stat.pci[0]) {
+        lv_label_set_text_fmt(d_pill_lbl, "%s B%s P%s %dC",
+                              mood_isp_name(),
+                              g_stat.band[0] ? g_stat.band : "-",
+                              g_stat.pci, g_stat.temp);
+    } else {
+        lv_label_set_text_fmt(d_pill_lbl, "%s B%s %dC",
+                              mood_isp_name(),
+                              g_stat.band[0] ? g_stat.band : "-",
+                              g_stat.temp);
+    }
 
     // RSRP 弧表 + 动态色
     int rsrp_arc = clamp_i(g_stat.rsrp, RSRP_ARC_MIN, RSRP_ARC_MAX);

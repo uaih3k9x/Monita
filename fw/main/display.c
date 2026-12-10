@@ -1135,6 +1135,7 @@ static void holo_mini_str(int ox, int oy, const char *s, int scale, uint16_t col
         {'d',{0x01,0x01,0x0D,0x13,0x11,0x13,0x0D}}, {'m',{0x00,0x00,0x1A,0x15,0x15,0x11,0x11}},
         {'v',{0x00,0x00,0x11,0x11,0x11,0x0A,0x04}}, {'s',{0x00,0x00,0x0F,0x10,0x0E,0x01,0x1E}},
         {'k',{0x10,0x10,0x12,0x14,0x18,0x14,0x12}}, {'-',{0x00,0x00,0x00,0x1F,0x00,0x00,0x00}},
+        {'+',{0x00,0x04,0x04,0x1F,0x04,0x04,0x00}},
         {'.',{0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}}, {'/',{0x01,0x01,0x02,0x04,0x08,0x10,0x10}},
         {'%',{0x19,0x19,0x02,0x04,0x08,0x13,0x13}}, {':',{0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}},
         {'^',{0x04,0x0E,0x15,0x04,0x04,0x04,0x04}}, {'_',{0x04,0x04,0x04,0x04,0x15,0x0E,0x04}}, // ^ = ↑, _ = ↓
@@ -1310,11 +1311,18 @@ static void holo_draw_expanded_card(const holo_deck_t *h)
             }
         }
     } else if (h->card_key == 2) {
-        // 5G：模式 + 频段 + 载波数
-        snprintf(line1, sizeof line1, "%s B%s", g_stat.mode[0] ? g_stat.mode : "5G", g_stat.band[0] ? g_stat.band : "-");
-        snprintf(line2, sizeof line2, "%dCC CARRIER", g_stat.band_count);
-        holo_mini_str(x0 + 14, y0 + 36, line1, 2, 0xFFFF, ca);
-        holo_mini_str(x0 + 14, y0 + 66, line2, 1, 0x3DFF, ca);
+        // 5G：运营商 + 主/辅频段 + 载波数 + PCI 小区号
+        const char *isp = mood_isp_name();
+        if (g_stat.band1[0])
+            snprintf(line1, sizeof line1, "%s B%s+%s", isp, g_stat.band[0] ? g_stat.band : "-", g_stat.band1);
+        else
+            snprintf(line1, sizeof line1, "%s B%s", isp, g_stat.band[0] ? g_stat.band : "-");
+        if (g_stat.pci[0])
+            snprintf(line2, sizeof line2, "%s %dCC PCI %s", g_stat.mode[0] ? g_stat.mode : "5G", g_stat.band_count, g_stat.pci);
+        else
+            snprintf(line2, sizeof line2, "%s %dCC CARRIER", g_stat.mode[0] ? g_stat.mode : "5G", g_stat.band_count);
+        holo_mini_str(x0 + 12, y0 + 36, line1, 2, 0xFFFF, ca);
+        holo_mini_str(x0 + 12, y0 + 66, line2, 1, 0x3DFF, ca);
     } else {
         // SYS：温度 + 电量 + 迷你电池条
         snprintf(line1, sizeof line1, "%dC  %d%%", g_stat.temp, g_batt);

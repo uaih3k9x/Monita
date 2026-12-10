@@ -32,8 +32,12 @@ typedef struct {
     long dl, ul;
     char mode[24];
     char band[12];
+    char band1[12];
+    char isp[12];
+    char pci[12];
 } stat_t;
 extern stat_t g_stat;
+const char *mood_isp_name(void);   // PLMN → 简短运营商名 (CMCC/CUCC/CTCC/CBN)
 
 // RSRP 历史（数值页趋势图用）：环形缓冲，每次有效 poll 推一个
 #define SIG_HIST_N 120

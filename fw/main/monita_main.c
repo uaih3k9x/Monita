@@ -136,7 +136,7 @@ static void render_task(void *arg)
         display_boot_frame(el);
         vTaskDelay(1);
     }
-    display_clear();
+    // 结束时外环与文字已自然淡出到纯黑，不再 display_clear() 避免眼睛黑闪一下
     display_bubble(MOODS[M_HAPPY].bubble);
 
     i2c_bus_init();             // 共享 I2C 总线（电量 + 触摸）
@@ -419,10 +419,11 @@ static void render_task(void *arg)
                                   : &MOODS[g_mood];
 
         // ── 自主 2.5D 弧形全息台调度（醒着/在线/非摸头/无提示时，每隔 45~75s 自己挥圆手看一圈）──
+        bool holo_flush_clean = false;
         if (holo_active && (petting || offline || touch_hint_active || m == &MOODS[M_SLEEPY])) {
             holo_active = false;
             holo_card_key = -1; holo_card_open = 0.0f;
-            display_clear();
+            holo_flush_clean = true; // 留着眼睛，单帧合成清掉下半全息残留（零黑闪）
             last_m = NULL; shown_bub[0] = 1; shown_bub[1] = 0;
         }
         if (!holo_active && !petting && !offline && !touch_hint_active && !evt &&
@@ -452,7 +453,7 @@ static void render_task(void *arg)
                 holo_active = false;
                 holo_card_key = -1; holo_card_open = 0.0f;
                 holo_next = now + pdMS_TO_TICKS(45000 + (int)(frand() * 30000));
-                display_clear();
+                holo_flush_clean = true; // 留着眼睛，单帧合成清掉下半全息残留（零黑闪）
                 last_m = NULL; shown_bub[0] = 1; shown_bub[1] = 0; shown_bstate = -99;
             } else if (el < 0.78f) {
                 // 阶段 1：哆啦A梦圆手从左往右挥，过 32% 后全息台才紧跟着带弹性展开（延迟跟随）
@@ -767,13 +768,13 @@ static void render_task(void *arg)
         int by_q = (int)lroundf(by), gx_q = (int)lroundf(gx_eff), ok_q = (int)lroundf(openK * 20);
         int sw_q = m->sweat ? (int)((t * 2) % 92) : -1;
         int tr_q = m->tear  ? (int)((t * 2) % 56) : -1;
-        bool need = holo_active || morphing || (m != last_m) || (by_q != last_by) || (gx_q != last_gx) ||
+        bool need = holo_active || holo_flush_clean || morphing || (m != last_m) || (by_q != last_by) || (gx_q != last_gx) ||
                     (ok_q != last_ok) || (sw_q != last_sw) || (tr_q != last_tr);
         if (need) {
             mood_t render_m = *m;
             render_m.hw = anim_hw; render_m.hh = anim_hh; render_m.glow = anim_glow;
             render_m.glow_r = anim_gr; render_m.glow_g = anim_gg; render_m.glow_b = anim_gb;
-            if (holo_active) {
+            if (holo_active || holo_flush_clean) {
                 display_face_buf(&render_m, t, by, gx_eff, openK);
                 display_holo_deck(&hd);
             } else {

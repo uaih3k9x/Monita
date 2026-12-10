@@ -38,6 +38,26 @@ static long jnum(cJSON *o, const char *k, long def)
     return (i && cJSON_IsNumber(i)) ? (long)i->valuedouble : def;
 }
 
+static void jstr(cJSON *o, const char *k, char *dst, size_t sz)
+{
+    cJSON *i = cJSON_GetObjectItem(o, k);
+    const char *s = (i && cJSON_IsString(i)) ? i->valuestring : "";
+    strncpy(dst, s, sz - 1);
+    dst[sz - 1] = 0;
+}
+
+const char *mood_isp_name(void)
+{
+    const char *p = g_stat.isp;
+    if (!p[0]) return "-";
+    if (!strcmp(p, "46000") || !strcmp(p, "46002") || !strcmp(p, "46004") ||
+        !strcmp(p, "46007") || !strcmp(p, "46008")) return "CMCC";
+    if (!strcmp(p, "46001") || !strcmp(p, "46006") || !strcmp(p, "46009")) return "CUCC";
+    if (!strcmp(p, "46003") || !strcmp(p, "46005") || !strcmp(p, "46011")) return "CTCC";
+    if (!strcmp(p, "46015")) return "CBN";
+    return p;
+}
+
 // face.json → mood：情绪两轴
 //   吞吐轴 = 忙不忙（迟滞：进 >250k / 退 <120k）
 //   信号轴 = 舒不舒服（grin / happy / 蔫），三档各留死区迟滞；模组瞬时无效读数沿用上一拍
@@ -123,9 +143,7 @@ void mood_update(cJSON *j)
     cJSON *jm = cJSON_GetObjectItem(j, "mode");
     const char *mode = (jm && cJSON_IsString(jm)) ? jm->valuestring : "";
 
-    // 存一份原始数值供数值页显示
-    cJSON *jb = cJSON_GetObjectItem(j, "band");
-    const char *band = (jb && cJSON_IsString(jb)) ? jb->valuestring : "";
+    // 存一份原始数值供数值页/全息卡显示
     g_stat.online = online; g_stat.band_count = bandc;
     g_stat.rsrp = (int)jnum(j, "rsrp", 0);  g_stat.sinr = (int)jnum(j, "sinr", 0);
     g_stat.temp = (int)jnum(j, "temp", 0);  g_stat.dl = dl;  g_stat.ul = ul;
@@ -134,7 +152,10 @@ void mood_update(cJSON *j)
     g_thr_head = (g_thr_head + 1) % THR_HIST_N;
     if (g_thr_cnt < THR_HIST_N) g_thr_cnt++;
     strncpy(g_stat.mode, mode, sizeof g_stat.mode - 1); g_stat.mode[sizeof g_stat.mode - 1] = 0;
-    strncpy(g_stat.band, band, sizeof g_stat.band - 1); g_stat.band[sizeof g_stat.band - 1] = 0;
+    jstr(j, "band",  g_stat.band,  sizeof g_stat.band);
+    jstr(j, "band1", g_stat.band1, sizeof g_stat.band1);
+    jstr(j, "isp",   g_stat.isp,   sizeof g_stat.isp);
+    jstr(j, "pci",   g_stat.pci,   sizeof g_stat.pci);
 
     int target = map_mood(j);
     int heat = update_heat_level(online, g_stat.temp);
@@ -158,7 +179,7 @@ void mood_update(cJSON *j)
 
     // E2 事件检测（与上一拍比）→ 临时盖 surprised + 短气泡 4.5s
     static int  prev_init = 0, prev_online = 1, prev_bandc = -1;
-    static char prev_mode[24] = "";
+    static char prev_mode[24] = "", prev_pci[12] = "";
     if (prev_init) {
         int fired = 0;
         if (online && !prev_online) {
@@ -170,6 +191,9 @@ void mood_update(cJSON *j)
         } else if (mode[0] && prev_mode[0] && strcmp(mode, prev_mode) != 0) {
             snprintf(g_evt_bub, sizeof g_evt_bub, "切 %s", mode);
             fired = 1;
+        } else if (online && g_stat.pci[0] && prev_pci[0] && strcmp(g_stat.pci, prev_pci) != 0) {
+            snprintf(g_evt_bub, sizeof g_evt_bub, "切 PCI %s", g_stat.pci);
+            fired = 1;
         }
         if (fired) {
             g_evt_mood  = M_SURPRISED;
@@ -180,6 +204,10 @@ void mood_update(cJSON *j)
     prev_online = online; prev_bandc = bandc;
     strncpy(prev_mode, mode, sizeof prev_mode - 1);
     prev_mode[sizeof prev_mode - 1] = 0;
+    if (g_stat.pci[0]) {
+        strncpy(prev_pci, g_stat.pci, sizeof prev_pci - 1);
+        prev_pci[sizeof prev_pci - 1] = 0;
+    }
     prev_init = 1;
 
     // E3 稳态动态气泡：busy 显实时吞吐，offline/sleepy 走性格台词，其余空
