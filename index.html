@@ -1,206 +1,2735 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>小圆脸 · 无口版</title>
-<style>
-  :root { --bg:#0a0a0c; --panel:#15161a; --line:#2a2c34; --txt:#c9d1d9; --accent:#e8edf5; }
-  * { box-sizing: border-box; }
-  body {
-    margin:0; background:var(--bg); color:var(--txt);
-    font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
-    display:flex; flex-direction:column; align-items:center; gap:18px;
-    min-height:100vh; padding:24px 12px;
-  }
-  h1 { font-size:16px; font-weight:600; letter-spacing:.05em; opacity:.85; margin:0; }
-  .sub { font-size:12px; opacity:.45; margin:-10px 0 0; }
-  .screen-wrap { border:6px solid #000; border-radius:18px; background:#000;
-    box-shadow:0 12px 44px rgba(0,0,0,.7); line-height:0; }
-  canvas { border-radius:12px; display:block; }
-  .controls { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:680px; }
-  button { background:var(--panel); color:var(--txt); border:1px solid var(--line);
-    border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; transition:.12s; }
-  button:hover { border-color:var(--accent); color:#fff; }
-  button.active { background:var(--accent); border-color:var(--accent); color:#000; font-weight:600; }
-  .meta { font-size:12px; opacity:.45; max-width:560px; text-align:center; line-height:1.7; }
-  code { background:var(--panel); padding:1px 6px; border-radius:4px; font-size:11px; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monita · 模拟太 466×466 圆形 AMOLED 模拟器</title>
+  <style>
+    :root {
+      --bg: #07080c;
+      --surface: #11131a;
+      --surface-2: #171a24;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(255, 255, 255, 0.18);
+      --txt: #e6ecf5;
+      --txt-dim: #7f8a9e;
+      --accent: #7dd3fc;
+      --glow-r: 199;
+      --glow-g: 235;
+      --glow-b: 255;
+      --screen-size: 466px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--txt);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px 32px;
+      gap: 18px;
+      background-image:
+        radial-gradient(680px 520px at 50% 34%, rgba(var(--glow-r), var(--glow-g), var(--glow-b), 0.085), transparent 70%),
+        radial-gradient(900px 600px at 50% 0%, rgba(45, 58, 92, 0.12), transparent 65%);
+      transition: background-image 0.5s ease;
+    }
+
+    /* ── Top Studio Bar ── */
+    .studio-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      max-width: 720px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: #f3f7ff;
+      margin: 0;
+    }
+
+    .spec-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: #93a1b8;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.02em;
+    }
+
+    .page-tabs {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .page-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--txt-dim);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .page-tab:hover {
+      color: #e6ecf5;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .page-tab.active {
+      background: #202635;
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .tab-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.55;
+    }
+
+    .page-tab.active .tab-dot {
+      background: rgb(var(--glow-r), var(--glow-g), var(--glow-b));
+      opacity: 1;
+      box-shadow: 0 0 8px rgba(var(--glow-r), var(--glow-g), var(--glow-b), 0.9);
+    }
+
+    /* ── Hardware Watch/Pendant Bezel ── */
+    .device-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 26px;
+    }
+
+    .device-scaler {
+      position: relative;
+      width: 506px;
+      height: 506px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+    }
+
+    /* Physical Side Buttons (BOOT & PWR) */
+    .hw-btn {
+      position: absolute;
+      right: -6px;
+      width: 11px;
+      height: 44px;
+      border-radius: 0 6px 6px 0;
+      background: linear-gradient(180deg, #4b5263 0%, #242833 45%, #373d4c 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-left: none;
+      cursor: pointer;
+      box-shadow: 3px 3px 10px rgba(0, 0, 0, 0.65);
+      transition: transform 0.08s ease, filter 0.15s ease;
+      z-index: 1;
+      padding: 0;
+    }
+
+    .hw-btn:hover {
+      filter: brightness(1.22);
+    }
+
+    .hw-btn:active,
+    .hw-btn.pressed {
+      filter: brightness(0.75);
+      box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.8);
+    }
+
+    .hw-btn-pwr {
+      top: 156px;
+      transform: rotate(-16deg);
+      transform-origin: -245px 97px;
+    }
+
+    .hw-btn-boot {
+      top: 296px;
+      transform: rotate(16deg);
+      transform-origin: -245px -43px;
+    }
+
+    .hw-btn-label {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: rgba(165, 178, 200, 0.55);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* Outer Circular Metallic Bezel */
+    .bezel-outer {
+      position: relative;
+      width: 506px;
+      height: 506px;
+      border-radius: 50%;
+      padding: 20px;
+      background:
+        conic-gradient(from 210deg, #2b303c, #13161d 22%, #3a4152 48%, #151821 76%, #2b303c);
+      box-shadow:
+        0 28px 70px rgba(0, 0, 0, 0.85),
+        0 0 64px rgba(var(--glow-r), var(--glow-g), var(--glow-b), 0.12),
+        inset 0 2px 3px rgba(255, 255, 255, 0.22),
+        inset 0 -3px 6px rgba(0, 0, 0, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+      transition: box-shadow 0.45s ease;
+    }
+
+    .bezel-inner {
+      position: relative;
+      width: 478px;
+      height: 478px;
+      border-radius: 50%;
+      padding: 6px;
+      background: linear-gradient(145deg, #0b0d12 0%, #171b24 100%);
+      box-shadow:
+        inset 0 2px 8px rgba(0, 0, 0, 0.95),
+        0 0 0 1px rgba(255, 255, 255, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Circular 466x466 AMOLED Screen */
+    .amoled-screen {
+      position: relative;
+      width: 466px;
+      height: 466px;
+      border-radius: 50%;
+      background: #000000;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+    }
+
+    .screen-content {
+      position: relative;
+      width: 466px;
+      height: 466px;
+      transition: opacity 0.12s linear;
+    }
+
+    /* Subtle curved glass reflection */
+    .glass-glare {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 30% 18%, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 34%, transparent 58%),
+        radial-gradient(circle at 50% 50%, transparent 91%, rgba(0, 0, 0, 0.55) 100%);
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    /* ── Device Pages inside 466x466 AMOLED ── */
+    .device-page {
+      position: absolute;
+      inset: 0;
+      width: 466px;
+      height: 466px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    .device-page.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #faceCanvas {
+      display: block;
+      width: 466px;
+      height: 466px;
+      cursor: pointer;
+    }
+
+    #faceCanvas.petting {
+      cursor: grabbing;
+    }
+
+    /* ── Shared 4-Dot Page Indicator ── */
+    .page-dots {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 20;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .p-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .p-dot:hover {
+      background: rgba(255, 255, 255, 0.55);
+    }
+
+    .p-dot.active {
+      width: 16px;
+      background: #eef4ff;
+      box-shadow: 0 0 8px rgba(238, 244, 255, 0.65);
+    }
+
+    .p-dot.dim {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    /* ── Page 2: LVGL Dashboard (Circular-Safe 466x466) ── */
+    .dash-page {
+      background: #000000;
+      color: #f3f7ff;
+      cursor: pointer;
+    }
+
+    .dash-status-pill {
+      position: absolute;
+      top: 26px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: #141820;
+      border: 1px solid #354054;
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #e6eefc;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    }
+
+    .dash-live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+      animation: pulseDot 1.8s infinite;
+    }
+
+    @keyframes pulseDot {
+
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      50% {
+        opacity: 0.45;
+        transform: scale(0.85);
+      }
+    }
+
+    .dash-arcs-row {
+      position: absolute;
+      top: 68px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 24px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .arc-widget {
+      position: relative;
+      width: 136px;
+      height: 136px;
+    }
+
+    .arc-widget svg {
+      width: 136px;
+      height: 136px;
+      overflow: visible;
+    }
+
+    .arc-track {
+      fill: none;
+      stroke: #1c222e;
+      stroke-width: 11;
+      stroke-linecap: round;
+    }
+
+    .arc-fill {
+      fill: none;
+      stroke-width: 11;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.35s ease;
+    }
+
+    .arc-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding-top: 4px;
+    }
+
+    .arc-name {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: #7c8aa3;
+      margin-bottom: 1px;
+    }
+
+    .arc-val {
+      font-size: 30px;
+      font-weight: 700;
+      line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+
+    .arc-unit {
+      font-size: 11px;
+      font-weight: 500;
+      color: #8c9ab2;
+      margin-top: 2px;
+    }
+
+    .arc-ticks {
+      position: absolute;
+      bottom: 6px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #5b667a;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Dark Card Throughput Chart */
+    .dash-chart-card {
+      position: absolute;
+      top: 214px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 344px;
+      height: 124px;
+      background: #0f131b;
+      border: 1px solid #222a38;
+      border-radius: 16px;
+      padding: 9px 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .chart-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #8b98b0;
+    }
+
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 600;
+      color: #c8d3e6;
+    }
+
+    .legend-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .chart-scale-lbl {
+      font-size: 10px;
+      color: #6b778e;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #dashChartCanvas {
+      width: 318px;
+      height: 86px;
+      display: block;
+    }
+
+    /* Compact Bottom Rate Readout */
+    .dash-rates {
+      position: absolute;
+      top: 350px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      width: 290px;
+    }
+
+    .dash-rates-main {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rate-dl {
+      color: #34d399;
+    }
+
+    .rate-ul {
+      color: #fbbf24;
+    }
+
+    .dash-rates-sub {
+      font-size: 11px;
+      color: #77839a;
+      letter-spacing: 0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Page 3: LVGL Settings (Circular-Safe 466x466) ── */
+    .settings-page {
+      background: #000000;
+      color: #f3f7ff;
+    }
+
+    .settings-title {
+      position: absolute;
+      top: 34px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #f3f7ff;
+      margin: 0;
+    }
+
+    .settings-stack {
+      position: absolute;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 304px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .lv-card {
+      background: #11151e;
+      border: 1px solid #242d3d;
+      border-radius: 16px;
+      padding: 13px 16px;
+    }
+
+    .bright-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .bright-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #d6e0f0;
+    }
+
+    .bright-val {
+      font-size: 14px;
+      font-weight: 700;
+      color: #7dd3fc;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Custom LVGL-style slider */
+    .lv-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8 0%, #38bdf8 var(--pct, 70%), #212938 var(--pct, 70%), #212938 100%);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .lv-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #38bdf8;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.55);
+      cursor: grab;
+      transition: transform 0.1s ease;
+    }
+
+    .lv-slider::-webkit-slider-thumb:active {
+      cursor: grabbing;
+      transform: scale(1.12);
+    }
+
+    .lv-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #38bdf8;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.55);
+      cursor: grab;
+    }
+
+    .settings-btn-row {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 10px;
+    }
+
+    .lv-btn {
+      appearance: none;
+      border: 1px solid #2c374c;
+      background: #171e2b;
+      color: #eef4ff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 12px 12px;
+      border-radius: 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.14s ease;
+    }
+
+    .lv-btn:hover {
+      background: #1f293b;
+      border-color: #465878;
+    }
+
+    .lv-btn:active {
+      transform: scale(0.96);
+    }
+
+    .lv-btn-primary {
+      background: #16263a;
+      border-color: #2c4e75;
+      color: #93d5ff;
+    }
+
+    .lv-btn-primary:hover {
+      background: #1d324d;
+      border-color: #3f72ab;
+    }
+
+    .lv-btn.success {
+      background: #122d24;
+      border-color: #227a57;
+      color: #6ee7b7;
+    }
+
+    .info-card {
+      padding: 12px 16px;
+      width: 286px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .info-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+
+    .info-k {
+      color: #78869e;
+      font-weight: 500;
+    }
+
+    .info-v {
+      color: #e4ecf9;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Studio Control Panel Below Device ── */
+    .studio-panel {
+      width: 100%;
+      max-width: 740px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+    }
+
+    .panel-section {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-section.active {
+      display: flex;
+    }
+
+    .panel-row-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .panel-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--txt-dim);
+      letter-spacing: 0.04em;
+    }
+
+    .btn-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      background: var(--surface-2);
+      color: #cdd6e6;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.15s ease;
+    }
+
+    .ctrl-btn:hover {
+      border-color: var(--border-hi);
+      color: #ffffff;
+      background: #1d2230;
+    }
+
+    .ctrl-btn.active {
+      background: rgba(var(--glow-r), var(--glow-g), var(--glow-b), 0.15);
+      border-color: rgba(var(--glow-r), var(--glow-g), var(--glow-b), 0.65);
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(var(--glow-r), var(--glow-g), var(--glow-b), 0.16);
+    }
+
+    .mood-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .action-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .ctrl-btn.pet-btn.active {
+      background: rgba(255, 173, 209, 0.2);
+      border-color: rgba(255, 173, 209, 0.8);
+      color: #ffe4f0;
+    }
+
+    .ctrl-btn.unlock-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.7);
+      color: #bae6fd;
+    }
+
+    .studio-hint {
+      font-size: 12px;
+      color: #6c778c;
+      text-align: center;
+      line-height: 1.6;
+      max-width: 680px;
+      margin: 0;
+    }
+
+    .studio-hint kbd {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 11px;
+      color: #a9b5cc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    @media (max-width: 560px) {
+      .device-stage {
+        padding: 0;
+        height: 390px;
+      }
+
+      .device-scaler {
+        transform: scale(0.76);
+      }
+
+      .hw-btn-label {
+        display: none;
+      }
+    }
+  </style>
 </head>
+
 <body>
-  <h1>小圆脸 · 无口萌（黑白）</h1>
-  <p class="sub">320×240 · NOMI 风 · 情绪全在眼睛里</p>
 
-  <div class="screen-wrap">
-    <canvas id="screen" width="320" height="240" style="width:640px;height:480px;"></canvas>
-  </div>
+  <header class="studio-header">
+    <div class="brand-row">
+      <h1 class="brand-title">Monita · 模拟太</h1>
+      <span class="spec-pill">466×466 圆形 AMOLED · FW v1.67</span>
+    </div>
 
-  <div class="controls" id="moodBtns"></div>
+    <nav class="page-tabs" id="pageTabs" aria-label="页面切换">
+      <button class="page-tab active" data-page="0"><span class="tab-dot"></span>小圆脸</button>
+      <button class="page-tab" data-page="1"><span class="tab-dot"></span>仪表盘</button>
+      <button class="page-tab" data-page="2"><span class="tab-dot"></span>设置</button>
+    </nav>
+  </header>
 
-  <p class="meta">
-    没有嘴，全靠两只眼睛说话。待机也活着：随机眨眼 · 轻轻呼吸 · 偶尔左右瞟一眼。<br>
-    每个表情 = 一组眼睛参数，就是将来固件里的 <code>MOODS</code> 表。
+  <main class="device-stage">
+    <div class="device-scaler">
+      <!-- Physical Side Buttons -->
+      <button class="hw-btn hw-btn-pwr" id="hwPwr" title="PWR：回小圆脸 / 解锁触摸">
+        <span class="hw-btn-label">PWR</span>
+      </button>
+      <button class="hw-btn hw-btn-boot" id="hwBoot" title="BOOT：下一页 / 解锁触摸">
+        <span class="hw-btn-label">BOOT</span>
+      </button>
+
+      <!-- Circular AMOLED Bezel -->
+      <div class="bezel-outer">
+        <div class="bezel-inner">
+          <div class="amoled-screen" id="amoledScreen">
+            <div class="screen-content" id="screenContent">
+
+              <!-- PAGE 0: 小圆脸 (Face) -->
+              <section class="device-page active" id="pageFace">
+                <canvas id="faceCanvas" width="466" height="466"></canvas>
+                <div class="page-dots" data-dots>
+                  <button class="p-dot active" data-goto="0" title="小圆脸"></button>
+                  <button class="p-dot" data-goto="1" title="仪表盘"></button>
+                  <button class="p-dot dim" title="电子吧唧（固件媒体页）" disabled></button>
+                  <button class="p-dot" data-goto="2" title="设置"></button>
+                </div>
+              </section>
+
+              <!-- PAGE 1: 仪表盘 (LVGL Dashboard) -->
+              <section class="device-page dash-page" id="pageDash">
+                <div class="dash-status-pill">
+                  <span class="dash-live-dot" id="dashLiveDot"></span>
+                  <span id="dashStatusText">5G SA · B41 · 42°C</span>
+                </div>
+
+                <div class="dash-arcs-row">
+                  <!-- RSRP Arc -->
+                  <div class="arc-widget">
+                    <svg viewBox="0 0 136 136">
+                      <path class="arc-track" d="M 30 106 A 54 54 0 1 1 106 106" />
+                      <path class="arc-fill" id="rsrpArcFill" d="M 30 106 A 54 54 0 1 1 106 106" stroke="#22c55e"
+                        stroke-dasharray="254.5" stroke-dashoffset="100" />
+                    </svg>
+                    <div class="arc-center">
+                      <span class="arc-name">RSRP</span>
+                      <span class="arc-val" id="rsrpVal">-84</span>
+                      <span class="arc-unit">dBm</span>
+                    </div>
+                    <div class="arc-ticks"><span>-120</span><span>-60</span></div>
+                  </div>
+
+                  <!-- SINR Arc -->
+                  <div class="arc-widget">
+                    <svg viewBox="0 0 136 136">
+                      <path class="arc-track" d="M 30 106 A 54 54 0 1 1 106 106" />
+                      <path class="arc-fill" id="sinrArcFill" d="M 30 106 A 54 54 0 1 1 106 106" stroke="#22d3ee"
+                        stroke-dasharray="254.5" stroke-dashoffset="110" />
+                    </svg>
+                    <div class="arc-center">
+                      <span class="arc-name">SINR</span>
+                      <span class="arc-val" id="sinrVal">18</span>
+                      <span class="arc-unit">dB</span>
+                    </div>
+                    <div class="arc-ticks"><span>-5</span><span>30</span></div>
+                  </div>
+                </div>
+
+                <!-- Live Throughput Chart Card -->
+                <div class="dash-chart-card">
+                  <div class="chart-header">
+                    <div class="chart-legend">
+                      <span class="legend-item"><span class="legend-swatch" style="background:#34d399"></span>DL</span>
+                      <span class="legend-item"><span class="legend-swatch" style="background:#fbbf24"></span>UL</span>
+                    </div>
+                    <span class="chart-scale-lbl" id="chartScaleLbl">MAX 2.0 MB/s</span>
+                  </div>
+                  <canvas id="dashChartCanvas" width="318" height="86"></canvas>
+                </div>
+
+                <!-- Bottom Rate Readout -->
+                <div class="dash-rates">
+                  <div class="dash-rates-main">
+                    <span class="rate-dl" id="dashDlText">↓ 1.42 MB/s</span>
+                    <span class="rate-ul" id="dashUlText">↑ 286 KB/s</span>
+                  </div>
+                  <div class="dash-rates-sub" id="dashSubText">2CC 载波聚合 · 延迟 24ms</div>
+                </div>
+
+                <div class="page-dots" data-dots>
+                  <button class="p-dot" data-goto="0" title="小圆脸"></button>
+                  <button class="p-dot active" data-goto="1" title="仪表盘"></button>
+                  <button class="p-dot dim" title="电子吧唧（固件媒体页）" disabled></button>
+                  <button class="p-dot" data-goto="2" title="设置"></button>
+                </div>
+              </section>
+
+              <!-- PAGE 2: 设置 (LVGL Settings) -->
+              <section class="device-page settings-page" id="pageSettings">
+                <h2 class="settings-title">Settings</h2>
+
+                <div class="settings-stack">
+                  <!-- Brightness Card -->
+                  <div class="lv-card">
+                    <div class="bright-head">
+                      <span class="bright-label">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                          stroke-width="2" stroke-linecap="round">
+                          <circle cx="12" cy="12" r="4"></circle>
+                          <path
+                            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41">
+                          </path>
+                        </svg>
+                        Brightness
+                      </span>
+                      <span class="bright-val" id="brightPct">75%</span>
+                    </div>
+                    <input class="lv-slider" id="brightSlider" type="range" min="5" max="100" value="75"
+                      style="--pct:75%">
+                  </div>
+
+                  <!-- Action Buttons -->
+                  <div class="settings-btn-row">
+                    <button class="lv-btn lv-btn-primary" id="btnRefreshBadge">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                        <polyline points="21 3 21 9 15 9"></polyline>
+                      </svg>
+                      <span id="refreshBadgeText">Refresh Badge</span>
+                    </button>
+                    <button class="lv-btn" id="btnHome">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 10.5L12 3l9 7.5"></path>
+                        <path d="M5 9.5V20h14V9.5"></path>
+                      </svg>
+                      Home
+                    </button>
+                  </div>
+
+                  <!-- WiFi / FW Info Card -->
+                  <div class="lv-card info-card">
+                    <div class="info-row">
+                      <span class="info-k">WiFi</span>
+                      <span class="info-v">Monita-5G-CPE</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-k">IP</span>
+                      <span class="info-v">192.168.2.108</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-k">Signal</span>
+                      <span class="info-v" id="settingsRssi">-51 dBm</span>
+                    </div>
+                    <div class="info-row">
+                      <span class="info-k">Firmware</span>
+                      <span class="info-v">v1.67 · CO5300</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="page-dots" data-dots>
+                  <button class="p-dot" data-goto="0" title="小圆脸"></button>
+                  <button class="p-dot" data-goto="1" title="仪表盘"></button>
+                  <button class="p-dot dim" title="电子吧唧（固件媒体页）" disabled></button>
+                  <button class="p-dot active" data-goto="2" title="设置"></button>
+                </div>
+              </section>
+
+            </div>
+            <div class="glass-glare"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Clean Dark Control Studio Panel -->
+  <section class="studio-panel">
+    <!-- Controls for Page 0: Face -->
+    <div class="panel-section active" id="ctrlFace">
+      <div class="panel-row-head">
+        <span class="panel-label">固件表情（8 态 + 情绪光晕）</span>
+        <span class="panel-label" id="moodStatusNote" style="color:#9eb0cc">当前：平静/开心</span>
+      </div>
+      <div class="btn-grid" id="moodBtns"></div>
+      <div class="action-strip">
+        <button class="ctrl-btn pet-btn" id="btnPetHold">🩷 按住摸摸头（或直接按住/拖动圆屏）</button>
+        <button class="ctrl-btn unlock-btn" id="btnUnlockToggle">🔓 15s 解锁倒计时</button>
+        <button class="ctrl-btn" id="btnBootPreview">🚀 预览开机动画</button>
+        <button class="ctrl-btn" id="btnHoloPreview">🖐 预览全息挥手</button>
+      </div>
+    </div>
+
+    <!-- Controls for Page 1: Dashboard -->
+    <div class="panel-section" id="ctrlDash">
+      <div class="panel-row-head">
+        <span class="panel-label">模拟基站与负载场景</span>
+        <span class="panel-label" style="color:#9eb0cc">实时 1Hz 刷新 · LVGL 仪表盘</span>
+      </div>
+      <div class="btn-grid" id="dashPresets">
+        <button class="ctrl-btn active" data-preset="good">🟢 5G SA 满格信号</button>
+        <button class="ctrl-btn" data-preset="load">⚡ 高速下载满载</button>
+        <button class="ctrl-btn" data-preset="weak">🟡 边缘弱网波动</button>
+        <button class="ctrl-btn" data-preset="hot">🔥 高温负载告警</button>
+      </div>
+    </div>
+
+    <!-- Controls for Page 2: Settings -->
+    <div class="panel-section" id="ctrlSettings">
+      <div class="panel-row-head">
+        <span class="panel-label">设置页交互说明</span>
+        <span class="panel-label" id="settingsStudioNote" style="color:#9eb0cc">当前屏幕亮度：75%</span>
+      </div>
+      <div class="btn-grid">
+        <button class="ctrl-btn" id="btnBrightReset">☀️ 恢复默认亮度 (75%)</button>
+        <button class="ctrl-btn" id="btnBrightLow">🌙 夜间低亮 (25%)</button>
+        <button class="ctrl-btn" id="btnGoFace">😊 返回小圆脸</button>
+      </div>
+    </div>
+  </section>
+
+  <p class="studio-hint">
+    点击顶部标签、底部圆点或轻点圆屏即可切页 · 小圆脸页 <kbd>长按 / 拖动</kbd> 触发摸摸头与像素爱心 · 机身右侧 <kbd>BOOT</kbd> / <kbd>PWR</kbd> 实体键也可点击
   </p>
 
-<script>
-const cv = document.getElementById('screen');
-const ctx = cv.getContext('2d');
-const W=320, H=240;
+  <script>
+    (() => {
+      'use strict';
 
-// ── 无口表情表：情绪全靠 eye 形 ───────────────────────────
-// eye: round(圆睁) / wide(瞪大) / happy(◠◠弯) / sleepy(︶︶) / strain(眯) / squeeze(>< )
-// glow:眼睛辉光  cheek:腮(灰点)  sweat:汗  tear:泪  bubble:台词
-const MOODS = {
-  happy:{ label:'◕‿◕ 平静/开心', eye:'round', eyeW:34, eyeH:42, cheek:true,
-          blink:true, glow:14, bubble:'', breathe:1, name:'happy' },
-  grin:{ label:'^‿^ 美滋滋',     eye:'happy', eyeW:40, eyeH:30, cheek:true,
-          blink:false, glow:14, bubble:'', breathe:1, name:'grin' },
-  busy:{ label:'>﹏< 忙/CPU烫',  eye:'strain', eyeW:34, eyeH:30, cheek:false,
-          blink:true, glow:10, sweat:true, bubble:'clash 满载…', breathe:1.9, name:'busy' },
-  surprised:{ label:'O o 发现新设备', eye:'wide', eyeW:46, eyeH:54, cheek:false,
-          blink:true, glow:18, pop:true, bubble:'咦？新设备', breathe:1, name:'surprised' },
-  offline:{ label:'×_× 断网', eye:'squeeze', eyeW:38, eyeH:38, cheek:false,
-          blink:false, glow:8, tear:true, shake:true, bubble:'WAN 掉了…', breathe:1, name:'offline' },
-  sleepy:{ label:'︶︶ 深睡/省电', eye:'sleepy', eyeW:38, eyeH:30, cheek:false,
-          blink:false, glow:6, bubble:'zzz', breathe:0.5, name:'sleepy' },
-};
+      // ═══════════════════════════════════════════════════════════
+      // 1. MOODS TABLE (Matches Monita Firmware Palette & Geometry)
+      // ═══════════════════════════════════════════════════════════
+      const MOODS = {
+        happy: {
+          label: '平静 / 开心',
+          shape: 'round', hw: 38, hh: 52, glow: 28, breathe: 1.0,
+          blink: true, shake: false, blush: true, sweat: false, tear: false,
+          bubble: '',
+          rgb: [0.78, 0.92, 1.0]
+        },
+        grin: {
+          label: '美滋滋',
+          shape: 'happy', hw: 46, hh: 34, glow: 26, breathe: 1.0,
+          blink: false, shake: false, blush: true, sweat: false, tear: false,
+          bubble: '',
+          rgb: [0.55, 1.0, 0.86]
+        },
+        busy: {
+          label: '忙碌 / 满载',
+          shape: 'strain', hw: 38, hh: 28, glow: 20, breathe: 1.9,
+          blink: true, shake: false, blush: false, sweat: true, tear: false,
+          bubble: '↓ 4.2M/s',
+          rgb: [1.0, 0.76, 0.30]
+        },
+        surprised: {
+          label: '咦？新事件',
+          shape: 'wide', hw: 48, hh: 60, glow: 34, breathe: 1.0,
+          blink: true, shake: false, blush: true, sweat: false, tear: false,
+          pop: true, bubble: '咦？新设备',
+          rgb: [0.65, 0.95, 1.0]
+        },
+        offline: {
+          label: '断网',
+          shape: 'squeeze', hw: 40, hh: 44, glow: 18, breathe: 1.0,
+          blink: false, shake: true, blush: false, sweat: false, tear: true,
+          bubble: 'WAN 掉了…',
+          rgb: [0.48, 0.65, 0.95]
+        },
+        sleepy: {
+          label: '省电 / 打盹',
+          shape: 'sleepy', hw: 42, hh: 30, glow: 16, breathe: 0.5,
+          blink: false, shake: false, blush: false, sweat: false, tear: false,
+          bubble: 'z z z',
+          rgb: [0.58, 0.64, 0.92]
+        },
+        wilt: {
+          label: '信号蔫了',
+          shape: 'strain', hw: 38, hh: 26, glow: 16, breathe: 0.7,
+          blink: true, shake: false, blush: false, sweat: false, tear: false,
+          bubble: '信号好弱…',
+          rgb: [0.55, 0.62, 0.70]
+        },
+        hot: {
+          label: '过热',
+          shape: 'strain', hw: 40, hh: 24, glow: 22, breathe: 2.1,
+          blink: true, shake: false, blush: true, sweat: true, tear: false,
+          bubble: '好热 62℃',
+          rgb: [1.0, 0.42, 0.25]
+        }
+      };
 
-let cur=MOODS.happy, t=0;
-let blink=0, nextBlink=80;
-let gaze=0, gazeTarget=0, nextGaze=160;
-let popT=0;
+      const PET_MOOD = {
+        label: '摸摸头',
+        shape: 'happy', hw: 48, hh: 32, glow: 30, breathe: 1.25,
+        blink: false, shake: false, blush: true, sweat: false, tear: false,
+        bubble: '',
+        rgb: [1.0, 0.68, 0.82]
+      };
 
-const lerp=(a,b,k)=>a+(b-a)*k;
+      const lerp = (a, b, k) => a + (b - a) * k;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const rgbStr = (r, g, b, a = 1) =>
+        `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
 
-function setMood(k){
-  cur=MOODS[k]; popT=cur.pop?1:0;
-  document.querySelectorAll('#moodBtns button').forEach(b=>b.classList.toggle('active',b.dataset.k===k));
-}
-const bc=document.getElementById('moodBtns');
-Object.entries(MOODS).forEach(([k,m])=>{
-  const b=document.createElement('button'); b.textContent=m.label; b.dataset.k=k;
-  b.onclick=()=>setMood(k); bc.appendChild(b);
-});
+      // ═══════════════════════════════════════════════════════════
+      // 2. APP STATE & PAGE NAVIGATION
+      // ═══════════════════════════════════════════════════════════
+      let currentPage = 0; // 0: Face, 1: Dashboard, 2: Settings
+      let currentMoodKey = 'happy';
+      let brightness = 75;
 
-// 画一只眼（白色发光），ox=该眼中心x
-function drawEye(ox, oy, openK){
-  const w=cur.eyeW, h=cur.eyeH*openK;
-  ctx.save();
-  ctx.shadowColor='rgba(235,242,255,.9)'; ctx.shadowBlur=cur.glow;
-  ctx.fillStyle='#eef3fb'; ctx.strokeStyle='#eef3fb';
-  ctx.lineCap='round'; ctx.lineJoin='round';
-  if(h<3 && cur.eye==='round'){ // 眨眼瞬间 → 短横
-    ctx.lineWidth=6; ctx.beginPath(); ctx.moveTo(ox-w*0.4,oy); ctx.lineTo(ox+w*0.4,oy); ctx.stroke();
-    ctx.restore(); return;
-  }
-  switch(cur.eye){
-    case 'round': case 'wide': { // 圆润竖胶囊 + 高光
-      roundCapsule(ox,oy,w,h);
-      ctx.fillStyle='rgba(0,0,0,.0)';
-      // 高光：左上一小一大两个洞（用背景黑挖空更萌）
-      ctx.save(); ctx.globalCompositeOperation='destination-out';
-      ctx.beginPath(); ctx.arc(ox-w*0.16, oy-h*0.20, w*0.16, 0,7); ctx.fill();
-      ctx.beginPath(); ctx.arc(ox+w*0.06, oy+h*0.08, w*0.08, 0,7); ctx.fill();
-      ctx.restore();
-      break; }
-    case 'happy': { // ◠ 上弯
-      ctx.lineWidth=7; ctx.beginPath();
-      ctx.moveTo(ox-w/2,oy+6); ctx.quadraticCurveTo(ox,oy-h*0.7, ox+w/2,oy+6); ctx.stroke(); break; }
-    case 'sleepy': { // ︶ 下弯（合眼）
-      ctx.lineWidth=7; ctx.beginPath();
-      ctx.moveTo(ox-w/2,oy-2); ctx.quadraticCurveTo(ox,oy+h*0.6, ox+w/2,oy-2); ctx.stroke(); break; }
-    case 'strain': { // 眯：扁胶囊
-      roundCapsule(ox,oy,w,Math.max(8,h*0.5)); break; }
-    case 'squeeze': { // >< 受不了
-      ctx.lineWidth=7;
-      ctx.beginPath(); ctx.moveTo(ox-w/2,oy-h*0.4); ctx.lineTo(ox-w*0.05,oy); ctx.lineTo(ox-w/2,oy+h*0.4); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(ox+w/2,oy-h*0.4); ctx.lineTo(ox+w*0.05,oy); ctx.lineTo(ox+w/2,oy+h*0.4); ctx.stroke();
-      break; }
-  }
-  ctx.restore();
-}
-function roundCapsule(ox,oy,w,h){
-  const r=w/2;
-  ctx.beginPath();
-  ctx.moveTo(ox-r,oy-h/2+r);
-  ctx.arc(ox, oy-h/2+r, r, Math.PI, 0);
-  ctx.lineTo(ox+r, oy+h/2-r);
-  ctx.arc(ox, oy+h/2-r, r, 0, Math.PI);
-  ctx.closePath(); ctx.fill();
-}
+      // Unlock 15s countdown state
+      const UNLOCK_TOTAL_MS = 15000;
+      let unlockEndTime = 0;
 
-function draw(){
-  t++;
-  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H); // 全黑屏
+      const pageEls = [
+        document.getElementById('pageFace'),
+        document.getElementById('pageDash'),
+        document.getElementById('pageSettings')
+      ];
+      const ctrlEls = [
+        document.getElementById('ctrlFace'),
+        document.getElementById('ctrlDash'),
+        document.getElementById('ctrlSettings')
+      ];
+      const tabBtns = document.querySelectorAll('#pageTabs .page-tab');
+      const screenContent = document.getElementById('screenContent');
 
-  // 眨眼
-  nextBlink--;
-  if(nextBlink<=0 && blink===0) blink=0.001;
-  if(blink>0){ blink+=0.16; if(blink>=2){ blink=0; nextBlink=70+Math.floor(Math.random()*150);} }
-  const blinkAmt = (cur.blink && blink>0) ? Math.sin(Math.min(blink,1)*Math.PI) : 0;
-  const openK = 1-blinkAmt;
+      function setPage(idx) {
+        currentPage = ((idx % 3) + 3) % 3;
+        pageEls.forEach((el, i) => el.classList.toggle('active', i === currentPage));
+        ctrlEls.forEach((el, i) => el.classList.toggle('active', i === currentPage));
+        tabBtns.forEach((btn, i) => btn.classList.toggle('active', i === currentPage));
+        if (currentPage !== 0) {
+          stopPetting();
+        }
+      }
 
-  // 左右瞟（gaze）
-  nextGaze--;
-  if(nextGaze<=0){ gazeTarget=(Math.random()*2-1)*10; nextGaze=140+Math.floor(Math.random()*200);
-    setTimeout(()=>gazeTarget=0, 800); }
-  gaze=lerp(gaze,gazeTarget,0.08);
+      tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => setPage(Number(btn.dataset.page)));
+      });
 
-  // 呼吸 / 抖 / 弹
-  const by=Math.sin(t*0.05*cur.breathe)*2.4;
-  let dx=gaze, dy=by;
-  if(cur.shake) dx+=Math.sin(t*0.9)*2.6;
-  if(popT>0) popT*=0.88;
-  const sc=1+popT*0.14;
+      document.querySelectorAll('[data-dots] .p-dot[data-goto]').forEach(dot => {
+        dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setPage(Number(dot.dataset.goto));
+        });
+      });
 
-  const cx=W/2, cy=H/2-6;
-  const gap=58; const oy=cy+dy;
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(sc,sc); ctx.translate(-cx,-cy);
-  drawEye(cx-gap+dx, oy, openK);
-  drawEye(cx+gap+dx, oy, openK);
+      // Physical side buttons
+      const hwPwr = document.getElementById('hwPwr');
+      const hwBoot = document.getElementById('hwBoot');
+      hwPwr.addEventListener('click', () => {
+        startUnlockCountdown();
+        setPage(0);
+      });
+      hwBoot.addEventListener('click', () => {
+        startUnlockCountdown();
+        setPage(currentPage + 1);
+      });
 
-  // 腮（黑白：极淡的灰圆）
-  if(cur.cheek){
-    ctx.fillStyle='rgba(220,228,240,.16)';
-    ctx.beginPath(); ctx.arc(cx-gap-22+dx, oy+34, 13,0,7); ctx.fill();
-    ctx.beginPath(); ctx.arc(cx+gap+22+dx, oy+34, 13,0,7); ctx.fill();
-  }
-  ctx.restore();
+      // ═══════════════════════════════════════════════════════════
+      // 3. BRIGHTNESS CONTROL (Actually Dims AMOLED)
+      // ═══════════════════════════════════════════════════════════
+      const brightSlider = document.getElementById('brightSlider');
+      const brightPct = document.getElementById('brightPct');
+      const settingsStudioNote = document.getElementById('settingsStudioNote');
 
-  // 汗滴
-  if(cur.sweat){
-    const drop=(t*1.7)%66;
-    ctx.fillStyle='rgba(235,242,255,.85)';
-    const sx=cx+gap+44, sy=oy-34+drop;
-    ctx.beginPath(); ctx.moveTo(sx,sy-9); ctx.quadraticCurveTo(sx+7,sy,sx,sy+7); ctx.quadraticCurveTo(sx-7,sy,sx,sy-9); ctx.fill();
-  }
-  // 泪
-  if(cur.tear){
-    ctx.fillStyle='rgba(180,210,255,.9)';
-    for(const sgn of [-1,1]){
-      const sx=cx+sgn*gap, sy=oy+24+(t*1.3+ (sgn>0?20:0))%40;
-      ctx.beginPath(); ctx.moveTo(sx,sy-7); ctx.quadraticCurveTo(sx+5,sy,sx,sy+6); ctx.quadraticCurveTo(sx-5,sy,sx,sy-7); ctx.fill();
-    }
-  }
+      function applyBrightness(val) {
+        brightness = clamp(Math.round(val), 5, 100);
+        brightSlider.value = brightness;
+        brightSlider.style.setProperty('--pct', `${brightness}%`);
+        brightPct.textContent = `${brightness}%`;
+        settingsStudioNote.textContent = `当前屏幕亮度：${brightness}%`;
+        // Keep a gentle floor (0.24) so slider remains usable even at 5%
+        const visualOpacity = 0.24 + (brightness - 5) / 95 * 0.76;
+        screenContent.style.opacity = visualOpacity.toFixed(3);
+      }
 
-  // 台词气泡（极简白底）
-  if(cur.bubble){
-    ctx.font='13px -apple-system,"PingFang SC",sans-serif';
-    const pad=9, tw=ctx.measureText(cur.bubble).width;
-    const bw=tw+pad*2, bh=24, bx=W/2-bw/2, byy=H-32;
-    ctx.fillStyle='rgba(238,243,251,.95)';
-    rr(bx,byy,bw,bh,9); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(W/2-6,byy); ctx.lineTo(W/2,byy-7); ctx.lineTo(W/2+6,byy); ctx.fill();
-    ctx.fillStyle='#000'; ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillText(cur.bubble, W/2, byy+bh/2+1); ctx.textAlign='start';
-  }
-  requestAnimationFrame(draw);
-}
-function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y);
-  ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
-  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+      brightSlider.addEventListener('input', (e) => applyBrightness(e.target.value));
+      document.getElementById('btnBrightReset').addEventListener('click', () => applyBrightness(75));
+      document.getElementById('btnBrightLow').addEventListener('click', () => applyBrightness(25));
+      document.getElementById('btnGoFace').addEventListener('click', () => setPage(0));
+      applyBrightness(75);
 
-setMood('happy'); draw();
-</script>
+      // Settings page buttons
+      const btnRefreshBadge = document.getElementById('btnRefreshBadge');
+      const refreshBadgeText = document.getElementById('refreshBadgeText');
+      let refreshTimer = null;
+
+      btnRefreshBadge.addEventListener('click', () => {
+        clearTimeout(refreshTimer);
+        btnRefreshBadge.classList.remove('success');
+        refreshBadgeText.textContent = 'Syncing…';
+        refreshTimer = setTimeout(() => {
+          btnRefreshBadge.classList.add('success');
+          refreshBadgeText.textContent = 'Updated ✓';
+          refreshTimer = setTimeout(() => {
+            btnRefreshBadge.classList.remove('success');
+            refreshBadgeText.textContent = 'Refresh Badge';
+          }, 1700);
+        }, 550);
+      });
+
+      document.getElementById('btnHome').addEventListener('click', () => setPage(0));
+
+      // ═══════════════════════════════════════════════════════════
+      // 4. UNLOCK COUNTDOWN TOGGLE
+      // ═══════════════════════════════════════════════════════════
+      const btnUnlockToggle = document.getElementById('btnUnlockToggle');
+
+      function startUnlockCountdown() {
+        unlockEndTime = performance.now() + UNLOCK_TOTAL_MS;
+        btnUnlockToggle.classList.add('active');
+      }
+
+      function stopUnlockCountdown() {
+        unlockEndTime = 0;
+        btnUnlockToggle.classList.remove('active');
+        btnUnlockToggle.textContent = '🔓 15s 解锁倒计时';
+      }
+
+      btnUnlockToggle.addEventListener('click', () => {
+        if (unlockEndTime > performance.now()) {
+          stopUnlockCountdown();
+        } else {
+          startUnlockCountdown();
+        }
+      });
+
+      // ── Boot Animation & Autonomous Holo-Wave Preview State ──
+      const btnBootPreview = document.getElementById('btnBootPreview');
+      const btnHoloPreview = document.getElementById('btnHoloPreview');
+      let bootStart = 0;   // >0 while boot animation plays (2.1s)
+      let holoStart = 0;   // >0 while holo-wave plays (5.2s)
+      let holoSecA = 0, holoSecB = 1;
+      const holoTween = {
+        tileGlow: [0, 0, 0, 0],
+        cardKey: -1,
+        cardOpen: 0,      // 0..1 spring progress of expanded page card
+        cardFromX: 233,
+        cardFromY: 340,
+        eyeDx: 0,
+        eyeDy: 0,
+        eyeLift: 0,
+      };
+
+      btnBootPreview.addEventListener('click', () => {
+        setPage(0);
+        holoStart = 0;
+        bootStart = performance.now();
+        faceAnim.blushAmt = 0;
+        faceAnim.blushAlphaCur = 0;
+        faceAnim.blushRCur = 24;
+      });
+
+      btnHoloPreview.addEventListener('click', () => {
+        setPage(0);
+        bootStart = 0;
+        holoStart = performance.now();
+        holoSecA = Math.floor(Math.random() * 4);
+        holoSecB = (holoSecA + 1 + Math.floor(Math.random() * 3)) % 4;
+        holoTween.tileGlow = [0, 0, 0, 0];
+        holoTween.cardKey = -1;
+        holoTween.cardOpen = 0;
+      });
+
+      // ═══════════════════════════════════════════════════════════
+      // 5. MOOD BUTTONS & STUDIO AMBIENT GLOW
+      // ═══════════════════════════════════════════════════════════
+      const moodBtnsWrap = document.getElementById('moodBtns');
+      const moodStatusNote = document.getElementById('moodStatusNote');
+
+      function updateAmbientGlow(r, g, b) {
+        const root = document.documentElement;
+        root.style.setProperty('--glow-r', Math.round(r * 255));
+        root.style.setProperty('--glow-g', Math.round(g * 255));
+        root.style.setProperty('--glow-b', Math.round(b * 255));
+      }
+
+      function setMood(key) {
+        currentMoodKey = key;
+        const m = MOODS[key];
+        if (m.pop) faceAnim.popT = 1.0;
+        moodBtnsWrap.querySelectorAll('button').forEach(b => {
+          b.classList.toggle('active', b.dataset.k === key);
+        });
+        moodStatusNote.textContent = `当前：${m.label}`;
+        updateAmbientGlow(m.rgb[0], m.rgb[1], m.rgb[2]);
+      }
+
+      Object.entries(MOODS).forEach(([k, m]) => {
+        const b = document.createElement('button');
+        b.className = 'ctrl-btn';
+        b.dataset.k = k;
+        const sw = document.createElement('span');
+        sw.className = 'mood-swatch';
+        sw.style.background = rgbStr(m.rgb[0], m.rgb[1], m.rgb[2], 1);
+        sw.style.boxShadow = `0 0 8px ${rgbStr(m.rgb[0], m.rgb[1], m.rgb[2], 0.8)}`;
+        b.appendChild(sw);
+        b.appendChild(document.createTextNode(m.label));
+        b.addEventListener('click', () => setMood(k));
+        moodBtnsWrap.appendChild(b);
+      });
+
+      // ═══════════════════════════════════════════════════════════
+      // 6. FACE CANVAS ENGINE (466x466 High-DPI)
+      // ═══════════════════════════════════════════════════════════
+      const faceCanvas = document.getElementById('faceCanvas');
+      const fctx = faceCanvas.getContext('2d');
+      const W = 466, H = 466, CX = 233, EYEY = 227, GAP = 92;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      faceCanvas.width = W * dpr;
+      faceCanvas.height = H * dpr;
+      fctx.scale(dpr, dpr);
+
+      const faceAnim = {
+        t: 0,
+        hw: MOODS.happy.hw,
+        hh: MOODS.happy.hh,
+        glow: MOODS.happy.glow,
+        breathe: MOODS.happy.breathe,
+        blushAmt: 1.0,
+        rgb: [...MOODS.happy.rgb],
+        blink: 0,
+        nextBlink: 70,
+        gaze: 0,
+        gazeTarget: 0,
+        nextGaze: 140,
+        gazeHold: 0,
+        popT: 0,
+        pet: 0,
+        petHolding: false,
+        petGazeBias: 0,
+        hearts: []
+      };
+
+      // Interactive Press & Hold / Drag to Pet on Face Canvas
+      let pointerDown = false;
+      let pointerDownTime = 0;
+      let pointerStartX = 0, pointerStartY = 0;
+      let pointerMoved = false;
+      let holdTimer = null;
+
+      function startPetting() {
+        faceAnim.petHolding = true;
+        faceCanvas.classList.add('petting');
+        btnPetHold.classList.add('active');
+        moodStatusNote.textContent = '当前：摸摸头中 🩷';
+        updateAmbientGlow(...PET_MOOD.rgb);
+      }
+
+      function stopPetting() {
+        faceAnim.petHolding = false;
+        faceAnim.petGazeBias = 0;
+        faceCanvas.classList.remove('petting');
+        btnPetHold.classList.remove('active');
+        const m = MOODS[currentMoodKey];
+        moodStatusNote.textContent = `当前：${m.label}`;
+        updateAmbientGlow(...m.rgb);
+      }
+
+      function getCanvasCoords(e) {
+        const rect = faceCanvas.getBoundingClientRect();
+        return {
+          x: (e.clientX - rect.left) * (W / rect.width),
+          y: (e.clientY - rect.top) * (H / rect.height)
+        };
+      }
+
+      faceCanvas.addEventListener('pointerdown', (e) => {
+        pointerDown = true;
+        pointerMoved = false;
+        pointerDownTime = performance.now();
+        const p = getCanvasCoords(e);
+        pointerStartX = p.x;
+        pointerStartY = p.y;
+        faceCanvas.setPointerCapture(e.pointerId);
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+          if (pointerDown) startPetting();
+        }, 220);
+      });
+
+      faceCanvas.addEventListener('pointermove', (e) => {
+        if (!pointerDown) return;
+        const p = getCanvasCoords(e);
+        const dist = Math.hypot(p.x - pointerStartX, p.y - pointerStartY);
+        if (dist > 10) {
+          pointerMoved = true;
+          if (!faceAnim.petHolding) startPetting();
+        }
+        if (faceAnim.petHolding) {
+          faceAnim.petGazeBias = clamp((p.x - CX) / 150, -1, 1) * 16;
+        }
+      });
+
+      function finishFacePointer(e) {
+        if (!pointerDown) return;
+        pointerDown = false;
+        clearTimeout(holdTimer);
+        const elapsed = performance.now() - pointerDownTime;
+        const wasTap = !pointerMoved && !faceAnim.petHolding && elapsed < 240;
+        if (faceAnim.petHolding) stopPetting();
+        if (wasTap) {
+          setPage(1); // Quick tap switches to Dashboard
+        }
+      }
+
+      faceCanvas.addEventListener('pointerup', finishFacePointer);
+      faceCanvas.addEventListener('pointercancel', finishFacePointer);
+
+      // Studio "Hold to Pet" button
+      const btnPetHold = document.getElementById('btnPetHold');
+      btnPetHold.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        startPetting();
+      });
+      window.addEventListener('pointerup', () => {
+        if (faceAnim.petHolding && !pointerDown) stopPetting();
+      });
+      btnPetHold.addEventListener('pointerleave', () => {
+        if (faceAnim.petHolding && !pointerDown) stopPetting();
+      });
+
+      // Pixel Heart Bitmap (7x6 classic pixel heart)
+      const HEART_PIX = [
+        '0110110',
+        '1111111',
+        '1111111',
+        '0111110',
+        '0011100',
+        '0001000'
+      ];
+
+      function drawPixelHeart(ctx, cx, cy, pxSize, alpha, color) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = color;
+        ctx.shadowColor = 'rgba(255, 130, 185, 0.85)';
+        ctx.shadowBlur = 12;
+        const w = 7 * pxSize, h = 6 * pxSize;
+        const x0 = cx - w / 2, y0 = cy - h / 2;
+        for (let r = 0; r < HEART_PIX.length; r++) {
+          for (let c = 0; c < HEART_PIX[r].length; c++) {
+            if (HEART_PIX[r][c] === '1') {
+              ctx.fillRect(x0 + c * pxSize, y0 + r * pxSize, pxSize - 0.3, pxSize - 0.3);
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawRoundedCapsule(ctx, cx, cy, hw, hh) {
+        const r = Math.min(hw, hh);
+        const x = cx - hw, y = cy - hh, w = hw * 2, h = hh * 2;
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawEye(ctx, ox, oy, shape, hw, hh, openK, glowRad, rgb) {
+        const filled = shape === 'round' || shape === 'wide' || shape === 'strain';
+        const curHH = filled ? Math.max(3.5, hh * openK) : hh;
+
+        // 1. Soft Emotion-Colored Radial Halo behind the eye
+        ctx.save();
+        const haloR = Math.max(hw, curHH) + glowRad * 2.25;
+        const grad = ctx.createRadialGradient(ox, oy, Math.min(hw, curHH) * 0.25, ox, oy, haloR);
+        grad.addColorStop(0, rgbStr(rgb[0], rgb[1], rgb[2], 0.44));
+        grad.addColorStop(0.45, rgbStr(rgb[0], rgb[1], rgb[2], 0.16));
+        grad.addColorStop(1, rgbStr(rgb[0], rgb[1], rgb[2], 0));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(ox, oy, haloR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 2. Main Crisp Eye Shape with Emotion Glow
+        ctx.save();
+        ctx.shadowColor = rgbStr(rgb[0], rgb[1], rgb[2], 0.92);
+        ctx.shadowBlur = glowRad * 1.15;
+        ctx.fillStyle = '#f5f9ff';
+        ctx.strokeStyle = '#f5f9ff';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (filled && curHH <= 5) {
+          // Blinking closed horizontal dash
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.moveTo(ox - hw * 0.85, oy);
+          ctx.lineTo(ox + hw * 0.85, oy);
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+
+        switch (shape) {
+          case 'round':
+          case 'wide': {
+            drawRoundedCapsule(ctx, ox, oy, hw, curHH);
+            break;
+          }
+          case 'strain': {
+            drawRoundedCapsule(ctx, ox, oy, hw, Math.max(9, curHH * 0.72));
+            break;
+          }
+          case 'happy': {
+            ctx.lineWidth = 13.5;
+            ctx.beginPath();
+            ctx.moveTo(ox - hw, oy + curHH * 0.35);
+            ctx.quadraticCurveTo(ox, oy - curHH * 1.15, ox + hw, oy + curHH * 0.35);
+            ctx.stroke();
+            break;
+          }
+          case 'sleepy': {
+            ctx.lineWidth = 13;
+            ctx.beginPath();
+            ctx.moveTo(ox - hw, oy - curHH * 0.25);
+            ctx.quadraticCurveTo(ox, oy + curHH * 0.95, ox + hw, oy - curHH * 0.25);
+            ctx.stroke();
+            break;
+          }
+          case 'squeeze': {
+            ctx.lineWidth = 11.5;
+            ctx.beginPath();
+            ctx.moveTo(ox - hw, oy - curHH * 0.45);
+            ctx.lineTo(ox - hw * 0.08, oy);
+            ctx.lineTo(ox - hw, oy + curHH * 0.45);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(ox + hw, oy - curHH * 0.45);
+            ctx.lineTo(ox + hw * 0.08, oy);
+            ctx.lineTo(ox + hw, oy + curHH * 0.45);
+            ctx.stroke();
+            break;
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawDrop(ctx, sx, sy, r, color) {
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - r * 1.85);
+        ctx.quadraticCurveTo(sx + r * 1.25, sy + r * 0.1, sx, sy + r);
+        ctx.quadraticCurveTo(sx - r * 1.25, sy + r * 0.1, sx, sy - r * 1.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawRoundRectPath(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function drawTopBattery(ctx, pct, petting) {
+        const bw = 30, bh = 14;
+        const x = CX - 26, y = 24;
+        ctx.save();
+        ctx.globalAlpha = petting ? 0.95 : 0.72;
+        ctx.strokeStyle = '#6b7890';
+        ctx.lineWidth = 1.5;
+        drawRoundRectPath(ctx, x, y, bw, bh, 3.5);
+        ctx.stroke();
+        // Battery nub
+        ctx.fillStyle = '#6b7890';
+        ctx.fillRect(x + bw + 1.5, y + 4, 2.5, 6);
+        // Fill
+        const fillW = Math.max(2, (bw - 4) * (pct / 100));
+        ctx.fillStyle = petting ? '#ffadd1' : '#34d399';
+        drawRoundRectPath(ctx, x + 2, y + 2, fillW, bh - 4, 2);
+        ctx.fill();
+        // Text
+        ctx.font = '600 12px -apple-system, system-ui, sans-serif';
+        ctx.fillStyle = '#a5b3ca';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${pct}%`, x + bw + 8, y + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
+      function drawUnlockPill(ctx, remainMs) {
+        const frac = clamp(remainMs / UNLOCK_TOTAL_MS, 0, 1);
+        const pw = 136, ph = 24;
+        const px = CX - pw / 2, py = 20;
+        ctx.save();
+        // Dark frosted pill background
+        ctx.fillStyle = '#141820';
+        ctx.strokeStyle = '#485468';
+        ctx.lineWidth = 1;
+        drawRoundRectPath(ctx, px, py, pw, ph, ph / 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Progress fill inside pill
+        ctx.save();
+        drawRoundRectPath(ctx, px + 1, py + 1, pw - 2, ph - 2, (ph - 2) / 2);
+        ctx.clip();
+        const grad = ctx.createLinearGradient(px, py, px + pw, py);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+        grad.addColorStop(1, 'rgba(110, 231, 183, 0.36)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(px + 1, py + 1, (pw - 2) * frac, ph - 2);
+        ctx.restore();
+
+        // Label
+        const secs = Math.ceil(remainMs / 1000);
+        ctx.font = '600 12px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillStyle = '#e8f3ff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`🔓 已解锁 · ${secs}s`, CX, py + ph / 2 + 0.5);
+        ctx.restore();
+      }
+
+      function drawFrostedBubble(ctx, text) {
+        if (!text) return;
+        ctx.save();
+        ctx.font = '600 16px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+        const tw = ctx.measureText(text).width;
+        const bw = Math.max(96, tw + 36);
+        const bh = 38;
+        const bx = CX - bw / 2;
+        const by = 354;
+
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = '#141820';
+        ctx.strokeStyle = '#485468';
+        ctx.lineWidth = 1.25;
+        drawRoundRectPath(ctx, bx, by, bw, bh, bh / 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, CX, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
+      // ── Cute Doraemon-Style Pure Round Sphere Hand (带弹性挤压拉伸) ──
+      function drawRoundHand(ctx, x, y, sx, sy, alpha, tapPulse) {
+        if (alpha <= 0.02) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.globalAlpha = alpha;
+
+        const r = 14.5;
+        // Soft cyan-white outer aura
+        const aura = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.1);
+        aura.addColorStop(0, 'rgba(186, 240, 255, 0.72)');
+        aura.addColorStop(0.55, 'rgba(56, 189, 248, 0.28)');
+        aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tap ripple ring when tapping a holo tile
+        if (tapPulse > 0.02) {
+          const rr = r * (1.05 + (1 - tapPulse) * 1.9);
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(125, 211, 252, ${(tapPulse * 0.9).toFixed(3)})`;
+          ctx.lineWidth = 2.4 * tapPulse + 0.6;
+          ctx.stroke();
+        }
+
+        // Pure plump round sphere (Doraemon paw) with squash & stretch
+        ctx.scale(sx, sy);
+        ctx.shadowColor = 'rgba(125, 211, 252, 0.95)';
+        ctx.shadowBlur = 14;
+        const body = ctx.createRadialGradient(-r * 0.28, -r * 0.30, r * 0.12, 0, 0, r);
+        body.addColorStop(0, '#ffffff');
+        body.addColorStop(0.68, '#eaf8ff');
+        body.addColorStop(1, '#a9e2ff');
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glossy specular highlight on upper-left
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.30, -r * 0.32, r * 0.27, r * 0.16, -0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // ── Expanded Floating Holographic Mini-Page Card (springs out from tapped tile!) ──
+      function drawExpandedHoloCard(ctx, cardKey, openSpring, fromX, fromY, t) {
+        if (cardKey < 0 || openSpring <= 0.02) return;
+        const s = Math.max(0.05, openSpring);
+        const alpha = Math.min(1, openSpring * 1.35);
+        const bob = Math.sin(t * 0.085) * 2.5 * Math.min(1, openSpring);
+
+        // Lerp position from tapped tile -> floating right in front of Monita!
+        const targetX = CX;
+        const targetY = 278 + bob;
+        const cx = fromX + (targetX - fromX) * Math.min(1.06, openSpring);
+        const cy = fromY + (targetY - fromY) * Math.min(1.06, openSpring);
+
+        const cw = 216, ch = 96;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(s, s);
+        ctx.globalAlpha = alpha;
+
+        // Subtle projection beam connecting bottom of card toward the deck
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+        ctx.beginPath();
+        ctx.moveTo(-cw * 0.35, ch * 0.5);
+        ctx.lineTo(cw * 0.35, ch * 0.5);
+        ctx.lineTo(cw * 0.16, ch * 0.5 + 26);
+        ctx.lineTo(-cw * 0.16, ch * 0.5 + 26);
+        ctx.closePath();
+        ctx.fill();
+
+        // Translucent dark-cyan holographic glass card
+        ctx.shadowColor = 'rgba(56, 189, 248, 0.65)';
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = 'rgba(9, 19, 32, 0.92)';
+        ctx.strokeStyle = 'rgba(103, 214, 255, 0.88)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // Subtle scanline sheen & corner accent brackets
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = 'rgba(186, 240, 255, 0.95)';
+        ctx.lineWidth = 2.2;
+        const bx = cw / 2 - 4, by = ch / 2 - 4, bl = 10;
+        for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          ctx.beginPath();
+          ctx.moveTo(sx * bx, sy * (by - bl));
+          ctx.lineTo(sx * bx, sy * by);
+          ctx.lineTo(sx * (bx - bl), sy * by);
+          ctx.stroke();
+        }
+
+        // Header strip inside expanded holo page
+        const headers = ['SIGNAL  //  信号质量', 'THROUGHPUT  //  实时吞吐', 'CELLULAR  //  基站载波', 'SYSTEM  //  设备状态'];
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.beginPath();
+        ctx.roundRect(-cw / 2 + 8, -ch / 2 + 7, cw - 16, 20, 6);
+        ctx.fill();
+        ctx.font = '700 10.5px ui-monospace, "PingFang SC", monospace';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(headers[cardKey], -cw / 2 + 15, -ch / 2 + 17.5);
+
+        // Rich visual content per tapped page!
+        if (cardKey === 0) {
+          // SIG: big RSRP + SINR + 5 glowing signal bars
+          ctx.font = '700 24px -apple-system, sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('-84', -cw / 2 + 16, 4);
+          ctx.font = '600 11px -apple-system, sans-serif';
+          ctx.fillStyle = '#8fa4c2';
+          ctx.fillText('dBm   SINR 18 dB', -cw / 2 + 16, 28);
+          for (let i = 0; i < 5; i++) {
+            const bh = 10 + i * 6;
+            ctx.fillStyle = i < 4 ? '#22c55e' : 'rgba(148,163,184,0.28)';
+            ctx.beginPath();
+            ctx.roundRect(cw / 2 - 64 + i * 10, 26 - bh, 7, bh, 2);
+            ctx.fill();
+          }
+        } else if (cardKey === 1) {
+          // NET: Real live DL / UL numbers + real rolling dlHist / ulHist area & line chart!
+          const dlM = (dashState.dl / 1000).toFixed(1);
+          const ulM = (dashState.ul / 1000).toFixed(1);
+          ctx.font = '700 17px -apple-system, sans-serif';
+          ctx.fillStyle = '#4ade80';
+          ctx.fillText(`↓ ${dlM}M`, -cw / 2 + 14, 2);
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '600 12px -apple-system, sans-serif';
+          ctx.fillText(`↑ ${ulM}M/s`, -cw / 2 + 14, 26);
+
+          // Mini real throughput history graph box on right (x: 4..96, y: -12..34)
+          const gx = 4, gy = -12, gw = 92, gh = 44;
+          ctx.fillStyle = 'rgba(15, 28, 46, 0.72)';
+          ctx.beginPath();
+          ctx.roundRect(gx, gy, gw, gh, 6);
+          ctx.fill();
+          // Subtle horizontal mid gridline
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(gx + 3, gy + gh * 0.5);
+          ctx.lineTo(gx + gw - 3, gy + gh * 0.5);
+          ctx.stroke();
+
+          const n = Math.min(20, dlHist.length);
+          const sliceDl = dlHist.slice(dlHist.length - n);
+          const sliceUl = ulHist.slice(ulHist.length - n);
+          let maxV = 200;
+          for (let i = 0; i < n; i++) {
+            if (sliceDl[i] > maxV) maxV = sliceDl[i];
+            if (sliceUl[i] > maxV) maxV = sliceUl[i];
+          }
+          maxV *= 1.18;
+
+          const plotLine = (arr, strokeCol, fillCol) => {
+            if (arr.length < 2) return;
+            ctx.beginPath();
+            for (let i = 0; i < arr.length; i++) {
+              const px = gx + 3 + (i / (arr.length - 1)) * (gw - 6);
+              const py = gy + gh - 3 - (Math.max(0, arr[i]) / maxV) * (gh - 8);
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            if (fillCol) {
+              ctx.save();
+              ctx.lineTo(gx + gw - 3, gy + gh - 3);
+              ctx.lineTo(gx + 3, gy + gh - 3);
+              ctx.closePath();
+              ctx.fillStyle = fillCol;
+              ctx.fill();
+              ctx.restore();
+            }
+            ctx.beginPath();
+            for (let i = 0; i < arr.length; i++) {
+              const px = gx + 3 + (i / (arr.length - 1)) * (gw - 6);
+              const py = gy + gh - 3 - (Math.max(0, arr[i]) / maxV) * (gh - 8);
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.strokeStyle = strokeCol;
+            ctx.lineWidth = 1.8;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+          };
+          plotLine(sliceDl, '#4ade80', 'rgba(74, 222, 128, 0.18)');
+          plotLine(sliceUl, '#fbbf24', null);
+        } else if (cardKey === 2) {
+          // 5G: Mode + Band + 3CC pill
+          ctx.font = '700 22px -apple-system, sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('5G SA · B41', -cw / 2 + 16, 4);
+          ctx.font = '600 12px -apple-system, "PingFang SC", sans-serif';
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillText('3CC 载波聚合 · 延迟 18ms', -cw / 2 + 16, 27);
+        } else {
+          // SYS: Temp + Battery + v1.64
+          ctx.font = '700 22px -apple-system, sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('42℃', -cw / 2 + 16, 4);
+          ctx.font = '600 12px -apple-system, "PingFang SC", sans-serif';
+          ctx.fillStyle = '#94c5e8';
+          ctx.fillText('电量 86% · FW v1.67', -cw / 2 + 16, 27);
+          // Mini emerald battery bar on right
+          ctx.strokeStyle = '#8fa0b8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(cw / 2 - 58, -8, 38, 18, 4);
+          ctx.stroke();
+          ctx.fillStyle = '#22c55e';
+          ctx.beginPath();
+          ctx.roundRect(cw / 2 - 55, -5, 28, 12, 2.5);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // ── Front-Facing 2.5D Curved Holographic Console + Expanding Page Card ──
+      function drawHoloConsole(ctx, openAmt, tileGlows, cardKey, cardOpen, cardFromX, cardFromY, handX, handY, handAlpha, handSx, handSy, tapPulse, trailPts, t) {
+        if (openAmt <= 0.01 && handAlpha <= 0.02 && cardOpen <= 0.02) return;
+        ctx.save();
+
+        const deckY = 352;            // Lower curved console rail (leaves generous space above for the expanded card!)
+        const deckRx = 156 * openAmt;
+        const curveDrop = 28;
+        const deckDim = 1 - Math.min(0.45, cardOpen * 0.45); // Subtle dim when a page card is expanded in front
+
+        const arcPt = (u, yOff = 0) => ({
+          x: CX + u * deckRx,
+          y: deckY + (1 - u * u) * curveDrop + yOff
+        });
+
+        if (openAmt > 0.02) {
+          // 1) Soft holographic light glow
+          const cone = ctx.createRadialGradient(CX, deckY + 20, 10, CX, deckY + 6, 175);
+          cone.addColorStop(0, `rgba(56, 189, 248, ${(0.18 * openAmt).toFixed(3)})`);
+          cone.addColorStop(0.6, `rgba(14, 165, 233, ${(0.06 * openAmt).toFixed(3)})`);
+          cone.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = cone;
+          ctx.beginPath();
+          ctx.ellipse(CX, deckY + 10, 175 * openAmt, 68, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 2) Curved perspective rails
+          for (const [yOff, lw, alpha] of [[-22, 1.6, 0.58], [22, 2.0, 0.78]]) {
+            ctx.beginPath();
+            for (let i = 0; i <= 32; i++) {
+              const u = -1 + (2 * i) / 32;
+              const p = arcPt(u, yOff);
+              if (i === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            ctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * openAmt * deckDim).toFixed(3)})`;
+            ctx.lineWidth = lw;
+            ctx.shadowColor = 'rgba(56, 189, 248, 0.7)';
+            ctx.shadowBlur = 8;
+            ctx.stroke();
+          }
+
+          // 3) 4 Curved Holographic Key Tiles along the front console
+          const tiles = [
+            { u0: -0.92, u1: -0.50, tag: 'SIG' },
+            { u0: -0.44, u1: -0.03, tag: 'NET' },
+            { u0: 0.03, u1: 0.44, tag: '5G' },
+            { u0: 0.50, u1: 0.92, tag: 'SYS' },
+          ];
+          tiles.forEach((tile, idx) => {
+            const g = Math.max(0, Math.min(1, tileGlows[idx] || 0));
+            const yLift = -5 * g;
+            ctx.beginPath();
+            const steps = 8;
+            for (let i = 0; i <= steps; i++) {
+              const u = tile.u0 + (tile.u1 - tile.u0) * (i / steps);
+              const p = arcPt(u, -17 + yLift);
+              if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+            }
+            for (let i = steps; i >= 0; i--) {
+              const u = tile.u0 + (tile.u1 - tile.u0) * (i / steps);
+              const p = arcPt(u, 17 + yLift);
+              ctx.lineTo(p.x, p.y);
+            }
+            ctx.closePath();
+            const fillA = (0.16 + 0.28 * g) * openAmt * (g > 0.3 ? 1 : deckDim);
+            const strokeA = (0.42 + 0.55 * g) * openAmt * (g > 0.3 ? 1 : deckDim);
+            ctx.fillStyle = `rgba(56, 189, 248, ${fillA.toFixed(3)})`;
+            ctx.strokeStyle = `rgba(${Math.round(56 + 130 * g)}, ${Math.round(189 + 51 * g)}, 252, ${strokeA.toFixed(3)})`;
+            ctx.lineWidth = 1.1 + 1.0 * g;
+            ctx.shadowColor = g > 0.05 ? `rgba(56, 189, 248, ${(0.9 * g).toFixed(3)})` : 'transparent';
+            ctx.shadowBlur = 12 * g;
+            ctx.fill();
+            ctx.stroke();
+
+            if (openAmt > 0.55) {
+              const uc = (tile.u0 + tile.u1) * 0.5;
+              const pc = arcPt(uc, yLift + 1);
+              ctx.shadowBlur = 0;
+              ctx.font = g > 0.5 ? '700 11.5px ui-monospace, monospace' : '600 10.5px ui-monospace, monospace';
+              ctx.fillStyle = `rgba(${Math.round(148 + 107 * g)}, ${Math.round(214 + 41 * g)}, 255, ${(0.82 * (g > 0.3 ? 1 : deckDim)).toFixed(3)})`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(tile.tag, pc.x, pc.y);
+            }
+          });
+        }
+
+        // 4) Expanded holographic page window springing out in front of Monita!
+        drawExpandedHoloCard(ctx, cardKey, cardOpen, cardFromX, cardFromY, t);
+
+        // 5) Glowing swipe ribbon trail behind the Doraemon round hand
+        if (trailPts.length > 1) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (let i = 1; i < trailPts.length; i++) {
+            const tFrac = i / trailPts.length;
+            ctx.beginPath();
+            ctx.moveTo(trailPts[i - 1].x, trailPts[i - 1].y);
+            ctx.lineTo(trailPts[i].x, trailPts[i].y);
+            ctx.strokeStyle = `rgba(125, 211, 252, ${(tFrac * 0.72).toFixed(3)})`;
+            ctx.lineWidth = 2 + tFrac * 8;
+            ctx.shadowColor = 'rgba(56, 189, 248, 0.9)';
+            ctx.shadowBlur = 12;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 6) Cute Doraemon round sphere hand on top
+        drawRoundHand(ctx, handX, handY, handSx, handSy, handAlpha, tapPulse);
+        ctx.restore();
+      }
+
+      // ── Sci-Fi AMOLED Boot Animation (2.1s) ──
+      function renderBootFrame(el) {
+        fctx.fillStyle = '#000000';
+        fctx.fillRect(0, 0, W, H);
+
+        // Phase 1 (0.00 - 0.55s): Center spark expands into thin cyan circular scan ripple
+        if (el < 0.70) {
+          const u = Math.min(1, el / 0.58);
+          const ease = 1 - Math.pow(1 - u, 3);
+          const r = 6 + ease * 214;
+          const alpha = el < 0.45 ? (0.95 - u * 0.35) : Math.max(0, 1 - (el - 0.45) / 0.25);
+          fctx.save();
+          fctx.beginPath();
+          fctx.arc(CX, CX, r, 0, Math.PI * 2);
+          fctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.9).toFixed(3)})`;
+          fctx.lineWidth = Math.max(1.5, 5 * (1 - ease * 0.7));
+          fctx.shadowColor = 'rgba(56, 189, 248, 0.95)';
+          fctx.shadowBlur = 18;
+          fctx.stroke();
+          // Center ignition dot
+          if (u < 0.4) {
+            const da = 1 - u / 0.4;
+            fctx.beginPath();
+            fctx.arc(CX, CX, 10 * da + 2, 0, Math.PI * 2);
+            fctx.fillStyle = `rgba(224, 250, 255, ${da.toFixed(3)})`;
+            fctx.fill();
+          }
+          fctx.restore();
+        }
+
+        // Phase 2 (0.38 - 2.10s): Eyes wake up from horizontal slits + cute double blink + MONITA subtitle
+        if (el >= 0.38) {
+          const u = Math.min(1, (el - 0.38) / 0.52);
+          const ease = 1 - Math.pow(1 - u, 3);
+          let openK = 0.04 + ease * 0.96;
+          // Cute wake-up blink at 1.15s - 1.48s
+          if (el > 1.15 && el < 1.48) {
+            const bu = (el - 1.15) / 0.33;
+            openK = 1 - Math.sin(bu * Math.PI) * 0.92;
+          }
+          // Curious slight glance left -> center at 1.50s - 2.05s
+          let gx = 0;
+          if (el > 1.50 && el < 2.05) {
+            const gu = (el - 1.50) / 0.55;
+            gx = Math.sin(gu * Math.PI) * 11;
+          }
+          const glow = 10 + ease * 18;
+          const rgb = [0.68 + ease * 0.10, 0.90 + ease * 0.02, 1.0];
+          // Softly bloom blush in after eyes wake up so transition to live face is seamless!
+          if (el > 1.35) {
+            const ba = Math.min(1, (el - 1.35) / 0.65);
+            const bEase = ba * ba * (3 - 2 * ba);
+            faceAnim.blushAmt = bEase;
+            faceAnim.blushAlphaCur = bEase * 0.18;
+            faceAnim.blushRCur = 24 + bEase * 4;
+            const blushY = EYEY + 52 + 18;
+            for (const bx of [CX - GAP + gx - 38 * 0.22, CX + GAP + gx + 38 * 0.22]) {
+              const bg = fctx.createRadialGradient(bx, blushY, 2, bx, blushY, faceAnim.blushRCur);
+              bg.addColorStop(0, rgbStr(1.0, 0.45, 0.62, faceAnim.blushAlphaCur));
+              bg.addColorStop(1, rgbStr(1.0, 0.45, 0.62, 0));
+              fctx.fillStyle = bg;
+              fctx.beginPath();
+              fctx.arc(bx, blushY, faceAnim.blushRCur, 0, Math.PI * 2);
+              fctx.fill();
+            }
+          }
+          drawEye(fctx, CX - GAP + gx, EYEY, 'round', 38, 52, openK, glow, rgb);
+          drawEye(fctx, CX + GAP + gx, EYEY, 'round', 38, 52, openK, glow, rgb);
+
+          // Subtle MONITA v1.64 wake caption fading in & out
+          let txtA = 0;
+          if (el > 0.50 && el < 1.85) {
+            if (el < 0.80) txtA = (el - 0.50) / 0.30;
+            else if (el > 1.45) txtA = (1.85 - el) / 0.40;
+            else txtA = 1;
+          }
+          if (txtA > 0.01) {
+            fctx.save();
+            fctx.globalAlpha = txtA * 0.85;
+            fctx.font = '600 14px -apple-system, "PingFang SC", sans-serif';
+            fctx.fillStyle = '#94c5e8';
+            fctx.textAlign = 'center';
+            fctx.fillText('MONITA  ·  v1.67', CX, 372);
+            fctx.restore();
+          }
+        }
+      }
+
+      let lastFaceMs = performance.now();
+      let breathPhase = 0;
+
+      function renderFace() {
+        const now = performance.now();
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastFaceMs) / 1000));
+        lastFaceMs = now;
+        const step = dt * 60; // Normalize to 60Hz so 120Hz/144Hz ProMotion runs at identical speed
+        const kStep = (k) => 1 - Math.pow(1 - k, step);
+        faceAnim.t += step;
+
+        // If boot animation is playing, render boot sequence cleanly
+        if (bootStart > 0) {
+          const el = (now - bootStart) / 1000;
+          if (el < 2.1) {
+            renderBootFrame(el);
+            return;
+          }
+          bootStart = 0;
+        }
+
+        // Update unlock button label if active
+        const unlockRemain = unlockEndTime > now ? (unlockEndTime - now) : 0;
+        if (unlockEndTime > 0) {
+          if (unlockRemain <= 0) {
+            stopUnlockCountdown();
+          } else {
+            btnUnlockToggle.textContent = `🔓 解锁中 (${Math.ceil(unlockRemain / 1000)}s)`;
+          }
+        }
+
+        // Petting meter
+        if (faceAnim.petHolding) {
+          faceAnim.pet = Math.min(1.3, faceAnim.pet + 0.045 * step);
+        } else {
+          faceAnim.pet = Math.max(0, faceAnim.pet - 0.025 * step);
+        }
+        const isPetting = faceAnim.pet > 0.16;
+        const target = isPetting ? PET_MOOD : MOODS[currentMoodKey];
+
+        // Smooth lerp parameters on mood transitions (frame-rate independent)
+        const k = kStep(0.13);
+        faceAnim.hw = lerp(faceAnim.hw, target.hw, k);
+        faceAnim.hh = lerp(faceAnim.hh, target.hh, k);
+        faceAnim.glow = lerp(faceAnim.glow, target.glow, k);
+        faceAnim.breathe = lerp(faceAnim.breathe, target.breathe, kStep(0.08));
+        faceAnim.blushAmt = lerp(faceAnim.blushAmt, target.blush ? 1.0 : 0.0, kStep(0.1));
+        for (let i = 0; i < 3; i++) {
+          faceAnim.rgb[i] = lerp(faceAnim.rgb[i], target.rgb[i], kStep(0.1));
+        }
+
+        // Blink logic
+        faceAnim.nextBlink -= step;
+        if (faceAnim.nextBlink <= 0 && faceAnim.blink === 0) faceAnim.blink = 0.001;
+        if (faceAnim.blink > 0) {
+          faceAnim.blink += 0.17 * step;
+          if (faceAnim.blink >= 2) {
+            faceAnim.blink = 0;
+            faceAnim.nextBlink = 80 + Math.floor(Math.random() * 170);
+          }
+        }
+        const blinkAmt = (target.blink && faceAnim.blink > 0)
+          ? Math.sin(Math.min(faceAnim.blink, 1) * Math.PI)
+          : 0;
+        const openK = 1 - blinkAmt;
+
+        // Gaze logic
+        if (isPetting) {
+          faceAnim.gaze = lerp(faceAnim.gaze, faceAnim.petGazeBias, kStep(0.12));
+        } else {
+          faceAnim.nextGaze -= step;
+          if (faceAnim.nextGaze <= 0) {
+            faceAnim.gazeTarget = (Math.random() * 2 - 1) * 14;
+            faceAnim.gazeHold = 52;
+            faceAnim.nextGaze = 140 + Math.floor(Math.random() * 210);
+          }
+          if (faceAnim.gazeHold > 0) {
+            faceAnim.gazeHold -= step;
+            if (faceAnim.gazeHold <= 0) { faceAnim.gazeHold = 0; faceAnim.gazeTarget = 0; }
+          }
+          faceAnim.gaze = lerp(faceAnim.gaze, faceAnim.gazeTarget, kStep(0.07));
+        }
+
+        // Compute Front-Facing 2.5D Holo Console + Doraemon Round Sphere Hand + Expanding Page Cards (bouncy spring easing!)
+        let holoActive = false, holoOpen = 0, wantKey = -1, wantCard = -1, cardFromX = CX, cardFromY = 352;
+        let handX = CX, handY = 352, handA = 0, handSx = 1, handSy = 1, tapPulse = 0;
+        const holoTrail = [];
+        let targetEyeDx = faceAnim.gaze, targetEyeDy = 0, targetEyeLift = 0;
+
+        if (holoStart > 0) {
+          const el = (now - holoStart) / 1000;
+          const tileUs = [-0.71, -0.235, 0.235, 0.71];
+          const deckPos = (u, openScale = 1, yOff = 0) => ({
+            x: CX + u * 156 * openScale,
+            y: 352 + (1 - u * u) * 28 + yOff
+          });
+          const easeOutBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+          const easeInOutCubic = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+          if (el >= 5.85 || isPetting) {
+            holoStart = 0;
+          } else {
+            holoActive = true;
+            if (el < 0.78) {
+              // Phase 1: Doraemon round paw sweeps left -> right first;
+              // holo deck stays closed until the paw passes ~32% of the swipe, then springs open behind it!
+              const u = el / 0.78;
+              const handU = -1.08 + easeInOutCubic(u) * 2.08;
+              const openU = Math.max(0, Math.min(1, (u - 0.32) / 0.66));
+              holoOpen = openU > 0 ? Math.max(0, Math.min(1.05, easeOutBack(openU))) : 0;
+              const p = deckPos(handU, 1, -2);
+              handX = p.x; handY = p.y;
+              handSx = 1.14; handSy = 0.88; // Slight horizontal stretch while swiping!
+              handA = u < 0.14 ? u / 0.14 : 1;
+              for (let i = 0; i < 10; i++) {
+                const tu = handU - (9 - i) * 0.085;
+                if (tu >= -1.08) holoTrail.push(deckPos(tu, 1, -2));
+              }
+              targetEyeDx = handU * 14;
+              targetEyeDy = 6 * Math.min(1, holoOpen);
+              targetEyeLift = -52 * Math.min(1, holoOpen);
+            } else if (el < 2.90) {
+              // Phase 2: Playful hop to Tile A -> squash-tap -> Tile A's holo page springs open in front of Monita!
+              holoOpen = 1;
+              const tLoc = el - 0.78;
+              const uTarget = tileUs[holoSecA];
+              const moveU = Math.min(1, tLoc / 0.48);
+              const easeM = easeInOutCubic(moveU);
+              const curU = 1.0 + (uTarget - 1.0) * easeM;
+              const hopArc = Math.sin(moveU * Math.PI) * 20;
+              const p = deckPos(curU, 1, 4 - hopArc);
+              let tapDip = 0;
+              if (tLoc >= 0.48 && tLoc < 0.84) {
+                const tu = (tLoc - 0.48) / 0.36;
+                tapDip = Math.sin(tu * Math.PI);
+                tapPulse = Math.max(0, 1 - tu * 1.15);
+                handSx = 1 + tapDip * 0.22; // Squash on tap!
+                handSy = 1 - tapDip * 0.22;
+              } else if (moveU < 1) {
+                const hopStretch = Math.sin(moveU * Math.PI) * 0.14;
+                handSx = 1 - hopStretch * 0.6;
+                handSy = 1 + hopStretch;
+              }
+              const tp = deckPos(uTarget, 1, 0);
+              cardFromX = tp.x; cardFromY = tp.y;
+              if (tLoc >= 0.56 && tLoc < 1.88) {
+                wantKey = holoSecA;
+                wantCard = holoSecA;
+                // Hand gently floats aside slightly after tapping so it doesn't block the card
+                handX = p.x; handY = p.y + 8 * Math.min(1, (tLoc - 0.56) / 0.3) - tapDip * 6;
+                handA = 0.85;
+              } else {
+                handX = p.x; handY = p.y - tapDip * 6;
+                handA = 1;
+              }
+              // Eyes follow paw, then look right at the floating expanded page!
+              targetEyeDx = (wantCard >= 0) ? (uTarget * 6) : (curU * 15);
+              targetEyeDy = (wantCard >= 0) ? 14 : 10;
+              targetEyeLift = -54;
+            } else if (el < 4.95) {
+              // Phase 3: Tile A card closes smoothly -> paw hops playfully to Tile B -> taps -> Tile B page springs open!
+              holoOpen = 1;
+              const tLoc = el - 2.90;
+              const uFrom = tileUs[holoSecA];
+              const uTo = tileUs[holoSecB];
+              const moveU = Math.min(1, tLoc / 0.48);
+              const easeM = easeInOutCubic(moveU);
+              const curU = uFrom + (uTo - uFrom) * easeM;
+              const hopArc = Math.sin(moveU * Math.PI) * 20;
+              const p = deckPos(curU, 1, 4 - hopArc);
+              let tapDip = 0;
+              if (tLoc >= 0.48 && tLoc < 0.84) {
+                const tu = (tLoc - 0.48) / 0.36;
+                tapDip = Math.sin(tu * Math.PI);
+                tapPulse = Math.max(0, 1 - tu * 1.15);
+                handSx = 1 + tapDip * 0.22;
+                handSy = 1 - tapDip * 0.22;
+              } else if (moveU < 1) {
+                const hopStretch = Math.sin(moveU * Math.PI) * 0.14;
+                handSx = 1 - hopStretch * 0.6;
+                handSy = 1 + hopStretch;
+              }
+              const tp = deckPos(uTo, 1, 0);
+              cardFromX = tp.x; cardFromY = tp.y;
+              if (tLoc >= 0.56 && tLoc < 1.82) {
+                wantKey = holoSecB;
+                wantCard = holoSecB;
+                handX = p.x; handY = p.y + 8 * Math.min(1, (tLoc - 0.56) / 0.3) - tapDip * 6;
+                handA = 0.85;
+              } else {
+                handX = p.x; handY = p.y - tapDip * 6;
+                handA = 1;
+              }
+              targetEyeDx = (wantCard >= 0) ? (uTo * 6) : (curU * 15);
+              targetEyeDy = (wantCard >= 0) ? 14 : 10;
+              targetEyeLift = -54;
+            } else {
+              // Phase 4: Paw winds up to right side first, then swipes right -> left;
+              // holo deck only starts sweeping shut AFTER the paw passes ~38% of the swipe (realistic follow-through!)
+              const u = (el - 4.95) / 0.90;
+              if (u >= 1) {
+                holoStart = 0;
+              } else {
+                let handU;
+                if (u < 0.26) {
+                  // Wind-up glide from Tile B to right edge (deck stays open!)
+                  const wu = easeInOutCubic(u / 0.26);
+                  handU = tileUs[holoSecB] + (1.02 - tileUs[holoSecB]) * wu;
+                  holoOpen = 1;
+                  handSx = 1; handSy = 1;
+                  handA = 1;
+                } else {
+                  // Real swipe right -> left (0.26..1.0)
+                  const su = (u - 0.26) / 0.74;
+                  const se = easeInOutCubic(su);
+                  handU = 1.02 - se * 2.12;
+                  // Deck stays solid until paw sweeps ~35% across, then gets swept shut smoothly behind the paw!
+                  const closeU = Math.max(0, Math.min(1, (su - 0.34) / 0.60));
+                  holoOpen = 1 - easeInOutCubic(closeU);
+                  handSx = 1.16; handSy = 0.86;
+                  handA = su > 0.80 ? (1 - su) / 0.20 : 1;
+                  for (let i = 0; i < 9; i++) {
+                    const tu = handU + (8 - i) * 0.085;
+                    if (tu <= 1.06) holoTrail.push(deckPos(tu, 1, -2));
+                  }
+                }
+                const p = deckPos(handU, 1, -2);
+                handX = p.x; handY = p.y;
+                targetEyeDx = handU * 12 * Math.max(0.2, holoOpen);
+                targetEyeDy = 6 * holoOpen;
+                targetEyeLift = -52 * holoOpen;
+              }
+            }
+          }
+        }
+
+        // Smooth per-tile glow + juicy spring open/close for expanded holographic page card
+        for (let i = 0; i < 4; i++) {
+          holoTween.tileGlow[i] = lerp(holoTween.tileGlow[i], i === wantKey ? 1 : 0, 0.17);
+        }
+        if (wantCard >= 0) {
+          if (holoTween.cardKey !== wantCard) {
+            holoTween.cardKey = wantCard;
+            holoTween.cardFromX = cardFromX;
+            holoTween.cardFromY = cardFromY;
+          }
+          holoTween.cardOpen = lerp(holoTween.cardOpen, 1.02, 0.16);
+          if (holoTween.cardOpen > 1.0) holoTween.cardOpen = lerp(holoTween.cardOpen, 1.0, 0.25);
+        } else {
+          holoTween.cardOpen = lerp(holoTween.cardOpen, 0, 0.22);
+          if (holoTween.cardOpen < 0.02) { holoTween.cardOpen = 0; holoTween.cardKey = -1; }
+        }
+        holoTween.eyeDx = lerp(holoTween.eyeDx, targetEyeDx, 0.12);
+        holoTween.eyeDy = lerp(holoTween.eyeDy, targetEyeDy, 0.12);
+        holoTween.eyeLift = lerp(holoTween.eyeLift, targetEyeLift, 0.11);
+
+        // Breathing / shake / pop (accumulated phase prevents violent wobble when switching moods!)
+        breathPhase += dt * 1.9 * faceAnim.breathe;
+        const by = Math.sin(breathPhase) * (isPetting ? 4.0 : 3.0);
+        let dx = holoTween.eyeDx;
+        let dy = by + holoTween.eyeLift + holoTween.eyeDy;
+        if (target.shake) dx += Math.sin(faceAnim.t * 0.45) * 3.2;
+        if (faceAnim.popT > 0.005) faceAnim.popT *= Math.pow(0.88, step);
+        else faceAnim.popT = 0;
+        const sc = 1 + faceAnim.popT * 0.14;
+
+        // Clear pure AMOLED black
+        fctx.fillStyle = '#000000';
+        fctx.fillRect(0, 0, W, H);
+
+        // Subtle ambient face center aura
+        const aura = fctx.createRadialGradient(CX + dx, EYEY + dy, 20, CX + dx, EYEY + dy, 210);
+        aura.addColorStop(0, rgbStr(faceAnim.rgb[0], faceAnim.rgb[1], faceAnim.rgb[2], 0.065));
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        fctx.fillStyle = aura;
+        fctx.fillRect(0, 0, W, H);
+
+        const exL = CX - GAP + dx;
+        const exR = CX + GAP + dx;
+        const oy = EYEY + dy;
+
+        fctx.save();
+        fctx.translate(CX, EYEY);
+        fctx.scale(sc, sc);
+        fctx.translate(-CX, -EYEY);
+
+        // Rosy Blush (smoothly tweened alpha + radius on boot, mood switch, and petting!)
+        const wantBlushAlpha = target.blush
+          ? (isPetting ? 0.36 : (currentMoodKey === 'hot' ? 0.28 : 0.18))
+          : 0;
+        const wantBlushR = isPetting ? 34 : 28;
+        if (faceAnim.blushAlphaCur === undefined) faceAnim.blushAlphaCur = wantBlushAlpha;
+        if (faceAnim.blushRCur === undefined) faceAnim.blushRCur = wantBlushR;
+        faceAnim.blushAlphaCur = lerp(faceAnim.blushAlphaCur, wantBlushAlpha, 0.08);
+        faceAnim.blushRCur = lerp(faceAnim.blushRCur, wantBlushR, 0.08);
+        if (faceAnim.blushAlphaCur > 0.005) {
+          const blushY = oy + faceAnim.hh + 18;
+          const blushR = faceAnim.blushRCur;
+          const blushAlpha = faceAnim.blushAlphaCur;
+          const bCol = currentMoodKey === 'hot' && !isPetting
+            ? [1.0, 0.36, 0.24]
+            : [1.0, 0.45, 0.62];
+          for (const bx of [exL - faceAnim.hw * 0.22, exR + faceAnim.hw * 0.22]) {
+            const bg = fctx.createRadialGradient(bx, blushY, 2, bx, blushY, blushR);
+            bg.addColorStop(0, rgbStr(bCol[0], bCol[1], bCol[2], blushAlpha));
+            bg.addColorStop(1, rgbStr(bCol[0], bCol[1], bCol[2], 0));
+            fctx.fillStyle = bg;
+            fctx.beginPath();
+            fctx.arc(bx, blushY, blushR, 0, Math.PI * 2);
+            fctx.fill();
+          }
+        }
+
+        // Draw Left & Right Eyes
+        drawEye(fctx, exL, oy, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
+        drawEye(fctx, exR, oy, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
+
+        fctx.restore();
+
+        // Sweat drop (busy / hot)
+        if (target.sweat) {
+          const drop = (faceAnim.t * 1.9) % 96;
+          const alpha = drop > 74 ? (96 - drop) / 22 : 0.9;
+          drawDrop(fctx, exR + faceAnim.hw + 14, oy - faceAnim.hh - 6 + drop, 7.5, `rgba(186, 230, 255, ${alpha.toFixed(2)})`);
+        }
+
+        // Tear drops (offline)
+        if (target.tear) {
+          for (const sgn of [-1, 1]) {
+            const phase = (faceAnim.t * 1.5 + (sgn > 0 ? 34 : 0)) % 68;
+            const alpha = phase > 50 ? (68 - phase) / 18 : 0.92;
+            drawDrop(fctx, CX + sgn * GAP + dx, oy + 30 + phase, 6.2, `rgba(147, 197, 253, ${alpha.toFixed(2)})`);
+          }
+        }
+
+        // Top indicator: 15s unlock countdown pill OR battery indicator
+        if (unlockRemain > 0) {
+          drawUnlockPill(fctx, unlockRemain);
+        } else {
+          drawTopBattery(fctx, 86, isPetting);
+        }
+
+        // Bottom zone: Floating Pixel Hearts when petting, else Dark Frosted Pill Bubble
+        if (isPetting) {
+          const count = faceAnim.pet > 0.95 ? 3 : (faceAnim.pet > 0.52 ? 2 : 1);
+          const offsets = count === 1 ? [0] : (count === 2 ? [-32, 32] : [-52, 0, 52]);
+          offsets.forEach((oxOff, idx) => {
+            const bob = Math.sin(faceAnim.t * 0.13 + idx * 1.7) * 7;
+            const pulse = 3.5 + Math.sin(faceAnim.t * 0.16 + idx * 2.1) * 0.45;
+            const col = idx === 1 ? '#ff85b3' : '#ffadd1';
+            drawPixelHeart(fctx, CX + oxOff, 374 + bob, pulse, 0.95, col);
+          });
+        } else if (!holoActive && target.bubble) {
+          drawFrostedBubble(fctx, target.bubble);
+        }
+
+        // Overlay Front-Facing 2.5D Curved Holographic Console + Expanding Page Card + Doraemon Round Paw
+        if (holoActive || holoTween.cardOpen > 0.02) {
+          drawHoloConsole(fctx, holoOpen, holoTween.tileGlow, holoTween.cardKey, holoTween.cardOpen, holoTween.cardFromX, holoTween.cardFromY, handX, handY, handA, handSx, handSy, tapPulse, holoTrail, faceAnim.t);
+        }
+      }
+
+      // ═══════════════════════════════════════════════════════════
+      // 7. DASHBOARD TELEMETRY & LIVE CHART ENGINE
+      // ═══════════════════════════════════════════════════════════
+      const dashPage = document.getElementById('pageDash');
+      const dashChartCanvas = document.getElementById('dashChartCanvas');
+      const dctx = dashChartCanvas.getContext('2d');
+      dashChartCanvas.width = 318 * dpr;
+      dashChartCanvas.height = 86 * dpr;
+      dctx.scale(dpr, dpr);
+
+      // Clicking Dashboard background cycles to Settings
+      dashPage.addEventListener('click', (e) => {
+        if (e.target.closest('.page-dots')) return;
+        setPage(2);
+      });
+
+      const DASH_PRESETS = {
+        good: { mode: '5G SA', band: 'B41', temp: 42, rsrp: -84, sinr: 18, dlBase: 1450, ulBase: 290, cc: '2CC 载波聚合 · 延迟 24ms' },
+        load: { mode: '5G SA', band: 'N78', temp: 49, rsrp: -81, sinr: 22, dlBase: 5400, ulBase: 1120, cc: '3CC 满速下载 · 延迟 18ms' },
+        weak: { mode: '4G LTE', band: 'B3', temp: 39, rsrp: -108, sinr: 3, dlBase: 260, ulBase: 72, cc: '1CC 弱信号 · 延迟 68ms' },
+        hot: { mode: '5G SA', band: 'N41', temp: 63, rsrp: -93, sinr: 12, dlBase: 3200, ulBase: 640, cc: '2CC 高温限频 · 延迟 34ms' }
+      };
+
+      let dashPresetKey = 'good';
+      const HIST_LEN = 40;
+      const dlHist = [];
+      const ulHist = [];
+      let dashState = { rsrp: -84, sinr: 18, dl: 1420, ul: 286, temp: 42 };
+
+      // Seed realistic initial history
+      for (let i = 0; i < HIST_LEN; i++) {
+        dlHist.push(950 + Math.sin(i * 0.35) * 350 + Math.random() * 280);
+        ulHist.push(210 + Math.cos(i * 0.28) * 65 + Math.random() * 80);
+      }
+
+      document.querySelectorAll('#dashPresets .ctrl-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          dashPresetKey = btn.dataset.preset;
+          document.querySelectorAll('#dashPresets .ctrl-btn').forEach(b => b.classList.toggle('active', b === btn));
+          tickDashboard();
+        });
+      });
+
+      const ARC_LEN = 254.5;
+      const rsrpArcFill = document.getElementById('rsrpArcFill');
+      const sinrArcFill = document.getElementById('sinrArcFill');
+      const rsrpValEl = document.getElementById('rsrpVal');
+      const sinrValEl = document.getElementById('sinrVal');
+      const dashStatusText = document.getElementById('dashStatusText');
+      const dashLiveDot = document.getElementById('dashLiveDot');
+      const dashDlText = document.getElementById('dashDlText');
+      const dashUlText = document.getElementById('dashUlText');
+      const dashSubText = document.getElementById('dashSubText');
+      const chartScaleLbl = document.getElementById('chartScaleLbl');
+
+      function formatRate(kbps) {
+        if (kbps >= 1000) return `${(kbps / 1000).toFixed(2)} MB/s`;
+        return `${Math.round(kbps)} KB/s`;
+      }
+
+      function niceTop(v) {
+        const steps = [100, 200, 500, 1000, 2000, 3500, 6000, 10000];
+        for (const s of steps) if (v <= s) return s;
+        return 10000;
+      }
+
+      function drawDashChart() {
+        const cw = 318, ch = 86;
+        dctx.clearRect(0, 0, cw, ch);
+
+        const peak = Math.max(80, ...dlHist, ...ulHist);
+        const maxY = niceTop(peak * 1.2);
+        chartScaleLbl.textContent = maxY >= 1000 ? `MAX ${(maxY / 1000).toFixed(1)} MB/s` : `MAX ${maxY} KB/s`;
+
+        // Subtle horizontal gridlines
+        dctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+        dctx.lineWidth = 1;
+        for (let i = 1; i <= 3; i++) {
+          const gy = Math.round((ch / 4) * i) + 0.5;
+          dctx.beginPath();
+          dctx.moveTo(0, gy);
+          dctx.lineTo(cw, gy);
+          dctx.stroke();
+        }
+
+        function plotSeries(arr, strokeCol, fillTop) {
+          const stepX = cw / (HIST_LEN - 1);
+          dctx.beginPath();
+          arr.forEach((v, idx) => {
+            const x = idx * stepX;
+            const y = ch - 4 - clamp(v / maxY, 0, 1) * (ch - 10);
+            if (idx === 0) dctx.moveTo(x, y);
+            else dctx.lineTo(x, y);
+          });
+
+          // Soft gradient area fill
+          dctx.save();
+          dctx.lineTo(cw, ch);
+          dctx.lineTo(0, ch);
+          dctx.closePath();
+          const grad = dctx.createLinearGradient(0, 0, 0, ch);
+          grad.addColorStop(0, fillTop);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          dctx.fillStyle = grad;
+          dctx.fill();
+          dctx.restore();
+
+          // Crisp line
+          dctx.save();
+          dctx.strokeStyle = strokeCol;
+          dctx.lineWidth = 2;
+          dctx.lineJoin = 'round';
+          dctx.lineCap = 'round';
+          dctx.stroke();
+          dctx.restore();
+        }
+
+        plotSeries(dlHist, '#34d399', 'rgba(52, 211, 153, 0.22)');
+        plotSeries(ulHist, '#fbbf24', 'rgba(251, 191, 36, 0.16)');
+      }
+
+      function tickDashboard() {
+        const p = DASH_PRESETS[dashPresetKey];
+        dashState.rsrp = clamp(Math.round(p.rsrp + (Math.random() * 4 - 2)), -120, -60);
+        dashState.sinr = clamp(Math.round(p.sinr + (Math.random() * 4 - 2)), -5, 30);
+        dashState.temp = p.temp + (Math.random() > 0.7 ? 1 : 0);
+        dashState.dl = Math.max(20, p.dlBase * (0.68 + Math.random() * 0.64));
+        dashState.ul = Math.max(10, p.ulBase * (0.65 + Math.random() * 0.7));
+
+        dlHist.shift(); dlHist.push(dashState.dl);
+        ulHist.shift(); ulHist.push(dashState.ul);
+
+        // Status pill
+        dashStatusText.textContent = `${p.mode} · ${p.band} · ${dashState.temp}°C`;
+        const dotCol = dashState.temp >= 58 ? '#f97316' : (dashState.rsrp < -105 ? '#f59e0b' : '#22c55e');
+        dashLiveDot.style.background = dotCol;
+        dashLiveDot.style.boxShadow = `0 0 8px ${dotCol}`;
+
+        // RSRP Arc (-120..-60)
+        const rFrac = clamp((dashState.rsrp - (-120)) / 60, 0, 1);
+        const rCol = dashState.rsrp >= -90 ? '#22c55e' : (dashState.rsrp >= -105 ? '#f59e0b' : '#ef4444');
+        rsrpArcFill.style.strokeDashoffset = (ARC_LEN * (1 - rFrac)).toFixed(1);
+        rsrpArcFill.style.stroke = rCol;
+        rsrpValEl.textContent = dashState.rsrp;
+
+        // SINR Arc (-5..30)
+        const sFrac = clamp((dashState.sinr - (-5)) / 35, 0, 1);
+        const sCol = dashState.sinr >= 12 ? '#22d3ee' : (dashState.sinr >= 4 ? '#f59e0b' : '#ef4444');
+        sinrArcFill.style.strokeDashoffset = (ARC_LEN * (1 - sFrac)).toFixed(1);
+        sinrArcFill.style.stroke = sCol;
+        sinrValEl.textContent = dashState.sinr;
+
+        // Readouts
+        dashDlText.textContent = `↓ ${formatRate(dashState.dl)}`;
+        dashUlText.textContent = `↑ ${formatRate(dashState.ul)}`;
+        dashSubText.textContent = p.cc;
+
+        drawDashChart();
+      }
+
+      // ═══════════════════════════════════════════════════════════
+      // 8. MAIN LOOP & INIT
+      // ═══════════════════════════════════════════════════════════
+      setMood('happy');
+      tickDashboard();
+      setInterval(tickDashboard, 1000);
+
+      function frameLoop() {
+        if (currentPage === 0) {
+          renderFace();
+        } else if (unlockEndTime > 0) {
+          const rem = unlockEndTime - performance.now();
+          if (rem <= 0) stopUnlockCountdown();
+          else btnUnlockToggle.textContent = `🔓 解锁中 (${Math.ceil(rem / 1000)}s)`;
+        }
+        requestAnimationFrame(frameLoop);
+      }
+      requestAnimationFrame(frameLoop);
+    })();
+  </script>
 </body>
+
 </html>

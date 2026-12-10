@@ -12,6 +12,7 @@ typedef struct {
     eye_shape_t  shape;
     float        hw, hh;     // 眼半宽 / 半高
     float        glow;       // 光晕扩散
+    float        glow_r, glow_g, glow_b; // 光晕颜色 (0..1)
     float        breathe;    // 呼吸速率倍数
     bool         blink;      // 是否眨眼（仅对填充眼形有意义）
     bool         shake;      // 抖（offline）
@@ -21,8 +22,8 @@ typedef struct {
     const char  *bubble;     // 台词气泡（空=不显示）
 } mood_t;
 
-enum { M_HAPPY, M_GRIN, M_BUSY, M_SURPRISED, M_OFFLINE, M_SLEEPY, M_WILT };  // 与 MOODS 顺序一致
-#define N_MOODS 7
+enum { M_HAPPY, M_GRIN, M_BUSY, M_SURPRISED, M_OFFLINE, M_SLEEPY, M_WILT, M_HOT };  // 与 MOODS 顺序一致
+#define N_MOODS 8
 extern const mood_t MOODS[];
 
 // 最近一拍 face.json 的原始数值（数值页显示用）
@@ -38,6 +39,12 @@ extern stat_t g_stat;
 #define SIG_HIST_N 120
 extern int16_t g_sig_hist[SIG_HIST_N];
 extern int     g_sig_head, g_sig_cnt;
+
+// 吞吐历史（全息 NET 展开卡真实曲线用，单位 KB/s）
+#define THR_HIST_N 32
+extern int32_t g_dl_hist[THR_HIST_N];
+extern int32_t g_ul_hist[THR_HIST_N];
+extern int     g_thr_head, g_thr_cnt;
 
 // 共享状态（渲染循环读，mood_update 写）
 extern volatile int        g_mood;        // 目标表情

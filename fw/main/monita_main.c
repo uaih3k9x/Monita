@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "esp_random.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 #include "display.h"             // 显示层：display_init/face/bubble/battery/stats
 #include "i2c_bus.h"             // 共享 I2C 总线（电量 + 触摸）
@@ -42,11 +43,100 @@ static const char *TAG = "monita";
 
 static inline float frand(void) { return (float)esp_random() / (float)UINT32_MAX; }
 
-void app_main(void)
+// ── 电子吧唧异步拉取状态机（不阻塞主循环，下载中可随时按键/轻点翻走）──
+typedef enum { BADGE_IDLE = 0, BADGE_LOADING, BADGE_READY, BADGE_ERR } badge_state_t;
+static volatile badge_state_t s_badge_state   = BADGE_IDLE;
+static volatile bool          s_badge_discard = false;
+static uint8_t               *s_badge_buf     = NULL;
+static int                    s_badge_w = 0, s_badge_h = 0, s_badge_nf = 0;
+static char                   s_badge_err[32] = "";
+
+static void badge_fetch_task(void *arg)
 {
-    ESP_LOGI(TAG, "模拟太 booting");
-    if (!display_init()) { ESP_LOGE(TAG, "显示初始化失败"); return; }
+    (void)arg;
+    uint8_t *buf = NULL;
+    int n = net_fetch(BADGE_URL, &buf);
+    if (s_badge_discard) {
+        if (buf) free(buf);
+        s_badge_discard = false;
+        s_badge_state = BADGE_IDLE;
+        vTaskDelete(NULL);
+        return;
+    }
+    if (n > 16 && buf && buf[0] == 'M' && buf[1] == '8' && buf[2] == 'G' && buf[3] == '1') {
+        int w = buf[4] | (buf[5] << 8), h = buf[6] | (buf[7] << 8), nf = buf[8] | (buf[9] << 8);
+        long need = 12 + (long)nf * (2 + (long)w * h * 2);
+        if (w > 0 && h > 0 && w <= LCD_W && h <= LCD_H && nf > 0 && need <= n) {
+            s_badge_buf = buf; s_badge_w = w; s_badge_h = h; s_badge_nf = nf;
+            __sync_synchronize();
+            s_badge_state = BADGE_READY;
+        } else {
+            free(buf);
+            strcpy(s_badge_err, "吧唧格式不符");
+            __sync_synchronize();
+            s_badge_state = BADGE_ERR;
+        }
+    } else {
+        if (buf) free(buf);
+        strcpy(s_badge_err, "没找到 badge.m8g");
+        __sync_synchronize();
+        s_badge_state = BADGE_ERR;
+    }
+    vTaskDelete(NULL);
+}
+
+static void badge_start_fetch(void)
+{
+    if (s_badge_state == BADGE_LOADING || s_badge_state == BADGE_READY) return;
+    s_badge_discard = false;
+    s_badge_state = BADGE_LOADING;
+    if (xTaskCreate(badge_fetch_task, "badge", 6144, NULL, 3, NULL) != pdPASS) {
+        strcpy(s_badge_err, "内存不足");
+        s_badge_state = BADGE_ERR;
+    }
+}
+
+static void badge_invalidate(void)
+{
+    if (s_badge_state == BADGE_LOADING) {
+        s_badge_discard = true;
+    } else {
+        if (s_badge_buf) { free(s_badge_buf); s_badge_buf = NULL; }
+        s_badge_w = 0; s_badge_h = 0; s_badge_nf = 0;
+        s_badge_state = BADGE_IDLE;
+    }
+}
+
+static inline float ease_out_back(float x)
+{
+    const float c1 = 1.70158f, c3 = c1 + 1.0f;
+    float xm = x - 1.0f;
+    return 1.0f + c3 * xm * xm * xm + c1 * xm * xm;
+}
+
+static inline float ease_in_out_cubic(float x)
+{
+    if (x < 0.5f) return 4.0f * x * x * x;
+    float f = -2.0f * x + 2.0f;
+    return 1.0f - (f * f * f) * 0.5f;
+}
+
+static void render_task(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "模拟太 booting (Core %d)", xPortGetCoreID());
+    if (!display_init()) { ESP_LOGE(TAG, "显示初始化失败"); vTaskDelete(NULL); return; }
     display_brightness(BRIGHT_NORMAL);
+
+    // 科幻 AMOLED 开机动画（2.1s：雷达波纹 → 眼睛从细缝睁开眨眼 → 腮红柔和淡入）
+    int64_t boot_t0 = esp_timer_get_time();
+    while (true) {
+        float el = (float)(esp_timer_get_time() - boot_t0) / 1000000.0f;
+        if (el >= 2.10f) break;
+        display_boot_frame(el);
+        vTaskDelay(1);
+    }
+    display_clear();
     display_bubble(MOODS[M_HAPPY].bubble);
 
     i2c_bus_init();             // 共享 I2C 总线（电量 + 触摸）
@@ -64,7 +154,7 @@ void app_main(void)
     xTaskCreate(poll_task,  "poll",  8192, NULL, 4, NULL);
     xTaskCreate(ota_task,   "ota",   8192, NULL, 3, NULL);
     xTaskCreate(touch_task, "touch", 4096, NULL, 5, NULL);   // 触摸读取（高优先级，响应快）
-    ESP_LOGI(TAG, "固件版本 v%d", FW_VERSION);
+    ESP_LOGI(TAG, "固件版本 " FW_VER_FMT, FW_VER_ARGS);
 
     int   t = 0;
     char  shown_bub[64] = {1, 0};               // 已显示的气泡文本（首帧强制画）
@@ -89,48 +179,74 @@ void app_main(void)
     bool touch_motion_seeded = false;
     float touch_motion_ax = 0.0f, touch_motion_ay = 0.0f, touch_motion_az = 1.0f;
     TickType_t media_t0 = 0;
-    uint8_t *media = NULL; int media_w = 0, media_h = 0, media_nf = 0, media_fi = 0;  // 媒体页(.m8g)播放
+    int media_fi = 0, media_shown = -1, media_dots = -1;  // 媒体页(.m8g)播放状态
     TickType_t media_next = 0;
 
     // 省电：按需渲染（画面没真变化就不重画）+ 亮度
     const mood_t *last_m = NULL;
     int last_by = 0, last_gx = 0, last_ok = 0, last_sw = -2, last_tr = -2;
     int cur_bright = BRIGHT_NORMAL;
+    bool anim_seeded = false;
+    float anim_hw = 38.0f, anim_hh = 52.0f, anim_glow = 26.0f;
+    float anim_gr = 0.78f, anim_gg = 0.92f, anim_gb = 1.00f;
+    float anim_blush = 1.0f;
 
-    // 被摸态合成表情（∩ 弯眼 + 强腮红）
-    static const mood_t PET_LO = {"pet", EYE_HAPPY, 46, 32, 26, 1.0f, false, false, true, false, false, "好舒服~"};
-    static const mood_t PET_HI = {"pet", EYE_HAPPY, 48, 30, 28, 1.0f, false, false, true, false, false, "再摸摸~"};
+    // 自主 2.5D 正面弧形全息台 + 哆啦A梦圆手 + 弹性展开页（开机 12s 首次演示，之后每 45~75s）
+    bool       holo_active = false;
+    int64_t    holo_t0_us  = 0;
+    TickType_t holo_next   = xTaskGetTickCount() + pdMS_TO_TICKS(12000);
+    int        holo_sec_a  = 0, holo_sec_b = 1;
+    float      holo_tglow[4] = {0, 0, 0, 0};
+    int        holo_card_key = -1;
+    float      holo_card_open = 0.0f, holo_card_fx = 233.0f, holo_card_fy = 352.0f;
+    float      holo_eye_dx = 0.0f, holo_eye_dy = 0.0f, holo_eye_lift = 0.0f;
+
+    // 被摸态合成表情（∩ 弯眼 + 强腮红 + 暖粉光晕）
+    static const mood_t PET_LO = {"pet", EYE_HAPPY, 46, 32, 26, 1.00f, 0.68f, 0.82f, 1.0f, false, false, true, false, false, "好舒服~"};
+    static const mood_t PET_HI = {"pet", EYE_HAPPY, 48, 30, 28, 1.00f, 0.68f, 0.82f, 1.0f, false, false, true, false, false, "再摸摸~"};
+
+    TickType_t last_btn_poll = 0, last_imu_poll = 0;
+    bool imu_valid = false;
+    float imu_ax = 0.0f, imu_ay = 0.0f, imu_az = 1.0f;
 
     while (true) {
-        // ── 硬件按键：BOOT 短按=翻页，PWR 短按=回主屏(脸) ──
-        buttons_poll();
+        // ── 硬件按键（AXP PEK 硬件锁存，25ms 轮询不丢键且省 >90% I2C 开销）──
         TickType_t now = xTaskGetTickCount();
+        if ((int32_t)(now - last_btn_poll) >= (int32_t)pdMS_TO_TICKS(25)) {
+            buttons_poll();
+            last_btn_poll = now;
+        }
         bool raw_touch = g_touched;
 
+        // ── IMU 合并单次读取（10ms 节流匹配 125Hz ODR，motion 与 tilt/shake 复用同一份采样）──
+        bool imu_fresh = false;
+        if (g_imu_ok && (int32_t)(now - last_imu_poll) >= (int32_t)pdMS_TO_TICKS(10)) {
+            last_imu_poll = now;
+            if (imu_read(&imu_ax, &imu_ay, &imu_az)) { imu_valid = true; imu_fresh = true; }
+        }
+
         // 包挂防误触补强：连续晃动才短暂屏蔽翻页/LVGL，单次拿起不过度打断。
-        if (g_imu_ok) {
-            float tax, tay, taz;
-            if (imu_read(&tax, &tay, &taz)) {
-                float amag = sqrtf(tax * tax + tay * tay + taz * taz);
-                float g_motion = fabsf(amag - 1.0f);
-                float vec_motion = touch_motion_seeded
-                    ? sqrtf((tax - touch_motion_ax) * (tax - touch_motion_ax) +
-                            (tay - touch_motion_ay) * (tay - touch_motion_ay) +
-                            (taz - touch_motion_az) * (taz - touch_motion_az))
-                    : 0.0f;
-                bool motion = touch_motion_seeded &&
-                              (g_motion > TOUCH_MOTION_G_THR || vec_motion > TOUCH_MOTION_DELTA_THR);
-                if (motion) {
-                    if (touch_motion_since == 0) touch_motion_since = now;
-                    else if ((int32_t)(now - touch_motion_since) >= (int32_t)pdMS_TO_TICKS(TOUCH_MOTION_CONFIRM_MS)) {
-                        touch_motion_block_until = now + pdMS_TO_TICKS(TOUCH_MOTION_BLOCK_MS);
-                    }
-                } else {
-                    touch_motion_since = 0;
+        if (imu_fresh) {
+            float tax = imu_ax, tay = imu_ay, taz = imu_az;
+            float amag = sqrtf(tax * tax + tay * tay + taz * taz);
+            float g_motion = fabsf(amag - 1.0f);
+            float vec_motion = touch_motion_seeded
+                ? sqrtf((tax - touch_motion_ax) * (tax - touch_motion_ax) +
+                        (tay - touch_motion_ay) * (tay - touch_motion_ay) +
+                        (taz - touch_motion_az) * (taz - touch_motion_az))
+                : 0.0f;
+            bool motion = touch_motion_seeded &&
+                          (g_motion > TOUCH_MOTION_G_THR || vec_motion > TOUCH_MOTION_DELTA_THR);
+            if (motion) {
+                if (touch_motion_since == 0) touch_motion_since = now;
+                else if ((int32_t)(now - touch_motion_since) >= (int32_t)pdMS_TO_TICKS(TOUCH_MOTION_CONFIRM_MS)) {
+                    touch_motion_block_until = now + pdMS_TO_TICKS(TOUCH_MOTION_BLOCK_MS);
                 }
-                touch_motion_ax = tax; touch_motion_ay = tay; touch_motion_az = taz;
-                touch_motion_seeded = true;
+            } else {
+                touch_motion_since = 0;
             }
+            touch_motion_ax = tax; touch_motion_ay = tay; touch_motion_az = taz;
+            touch_motion_seeded = true;
         }
 
         bool was_unlocked = ((int32_t)(now - touch_unlock_until) < 0);
@@ -205,41 +321,49 @@ void app_main(void)
             continue;
         }
 
-        // ── 媒体页（电子吧唧）：进页拉 .m8g 逐帧循环播；停留超时自动回脸（烧屏保护）──
+        // ── 媒体页（电子吧唧）：异步后台拉 .m8g，不阻塞按键/触摸；停留超时自动回脸 ──
         if (page == 2) {
             if (page_dirty) {
                 page_dirty = false;
                 display_bubble(""); display_battery(-1, false);
                 shown_bub[0] = 1; shown_bub[1] = 0; shown_bstate = -99;
-                media_t0 = xTaskGetTickCount();
+                media_t0 = now;
+                media_shown = -1; media_dots = -1;
                 display_clear();
-                if (media_nf > 0) {                    // 已缓存 → 秒开，从头播
-                    media_fi = 0; media_next = xTaskGetTickCount();
-                } else {                               // 首次进页 → 拉取并解析
-                    display_message("载入吧唧…");
-                    uint8_t *buf = NULL;
-                    int n = net_fetch(BADGE_URL, &buf);
-                    if (n > 16 && buf[0] == 'M' && buf[1] == '8' && buf[2] == 'G' && buf[3] == '1') {
-                        int w = buf[4] | (buf[5] << 8), h = buf[6] | (buf[7] << 8), nf = buf[8] | (buf[9] << 8);
-                        long need = 12 + (long)nf * (2 + (long)w * h * 2);
-                        if (w > 0 && h > 0 && w <= LCD_W && h <= LCD_H && nf > 0 && need <= n) {
-                            media = buf; media_w = w; media_h = h; media_nf = nf;
-                            media_fi = 0; media_next = xTaskGetTickCount();
-                        } else { free(buf); display_message("吧唧格式不符"); }
-                    } else { if (buf) free(buf); display_message("没找到 badge.m8g"); }
+                if (s_badge_state == BADGE_IDLE || s_badge_state == BADGE_ERR) {
+                    badge_start_fetch();
                 }
             }
-            if (media_nf > 0) {                            // 逐帧播放（到点才换帧）
-                TickType_t now = xTaskGetTickCount();
+            badge_state_t bs = s_badge_state;
+            if (bs == BADGE_READY && s_badge_buf && s_badge_nf > 0) {
+                if (media_shown != BADGE_READY) {
+                    media_shown = BADGE_READY;
+                    media_fi = 0; media_next = now; media_t0 = now;
+                }
                 if ((int32_t)(now - media_next) >= 0) {
-                    const uint8_t *fp = media + 12 + (size_t)media_fi * (2 + (size_t)media_w * media_h * 2);
+                    const uint8_t *fp = s_badge_buf + 12 + (size_t)media_fi * (2 + (size_t)s_badge_w * s_badge_h * 2);
                     int delay = fp[0] | (fp[1] << 8);
-                    display_blit_fit(fp + 2, media_w, media_h);   // 放大铺满屏
+                    display_blit_fit(fp + 2, s_badge_w, s_badge_h);   // 放大铺满屏
                     media_next = now + pdMS_TO_TICKS(delay < 20 ? 20 : delay);
-                    media_fi = (media_fi + 1) % media_nf;
+                    media_fi = (media_fi + 1) % s_badge_nf;
+                }
+            } else if (bs == BADGE_LOADING) {
+                int dots = (t / 24) % 4;
+                if (media_shown != BADGE_LOADING || dots != media_dots) {
+                    static const char *const LOADING_MSG[4] = {
+                        "载入吧唧", "载入吧唧.", "载入吧唧..", "载入吧唧..."
+                    };
+                    media_shown = BADGE_LOADING;
+                    media_dots = dots;
+                    display_message(LOADING_MSG[dots]);
+                }
+            } else if (bs == BADGE_ERR) {
+                if (media_shown != BADGE_ERR) {
+                    media_shown = BADGE_ERR;
+                    display_message(s_badge_err[0] ? s_badge_err : "载入失败");
                 }
             }
-            if ((int32_t)(xTaskGetTickCount() - media_t0) > (int32_t)pdMS_TO_TICKS(MEDIA_TIMEOUT_MS)) {
+            if ((int32_t)(now - media_t0) > (int32_t)pdMS_TO_TICKS(MEDIA_TIMEOUT_MS)) {
                 page = 0; page_dirty = true;               // 超时回脸
             }
             t++;
@@ -271,7 +395,7 @@ void app_main(void)
                 lvgl_show_settings();                       // 切到设置屏，标脏全屏
             }
             lvgl_tick();                                   // 驱动 LVGL 渲染 + 输入
-            if (g_badge_refresh) { g_badge_refresh = false; if (media) { free(media); media = NULL; media_nf = 0; } }
+            if (g_badge_refresh) { g_badge_refresh = false; badge_invalidate(); badge_start_fetch(); }
             if (g_lvgl_exit)     { g_lvgl_exit = false; page = 0; page_dirty = true; }
             t++;
             vTaskDelay(pdMS_TO_TICKS(15));
@@ -279,7 +403,10 @@ void app_main(void)
         }
 
         // 离开媒体页/设置页：不释放，缓存留 PSRAM，下次进页秒开
-        if (page_dirty) { display_clear(); page_dirty = false; last_m = NULL; }  // 回脸：整屏清残留并强制重画一帧
+        if (page_dirty) {
+            display_clear(); page_dirty = false; last_m = NULL;
+            holo_active = false;
+        }  // 回脸：整屏清残留并强制重画一帧
 
         // 事件覆盖：poll 触发的临时表情（载波/制式/上线），TTL 内盖住稳态
         const bool evt = (g_evt_until != 0) &&
@@ -291,12 +418,192 @@ void app_main(void)
                         : evt     ? &MOODS[g_evt_mood]
                                   : &MOODS[g_mood];
 
+        // ── 自主 2.5D 弧形全息台调度（醒着/在线/非摸头/无提示时，每隔 45~75s 自己挥圆手看一圈）──
+        if (holo_active && (petting || offline || touch_hint_active || m == &MOODS[M_SLEEPY])) {
+            holo_active = false;
+            holo_card_key = -1; holo_card_open = 0.0f;
+            display_clear();
+            last_m = NULL; shown_bub[0] = 1; shown_bub[1] = 0;
+        }
+        if (!holo_active && !petting && !offline && !touch_hint_active && !evt &&
+            m != &MOODS[M_SLEEPY] && (int32_t)(now - holo_next) >= 0) {
+            holo_active = true;
+            holo_t0_us = esp_timer_get_time();
+            holo_sec_a = (int)(esp_random() % 4);
+            holo_sec_b = (holo_sec_a + 1 + (int)(esp_random() % 3)) % 4;
+            for (int i = 0; i < 4; i++) holo_tglow[i] = 0.0f;
+            holo_card_key = -1; holo_card_open = 0.0f;
+            power_read();
+        }
+
+        // 计算 2.5D 全息台 + 哆啦A梦圆手 + 弹性展开卡动画帧（共 5.85s）
+        holo_deck_t hd = {0};
+        hd.card_key = -1;
+        hd.hand_sx = 1.0f; hd.hand_sy = 1.0f;
+        hd.t = t;
+        int want_key = -1, want_card = -1;
+        float card_fx = 233.0f, card_fy = 352.0f;
+        float tgt_eye_dx = gx + tilt, tgt_eye_dy = 0.0f, tgt_eye_lift = 0.0f;
+
+        if (holo_active) {
+            static const float TILE_U[4] = { -0.71f, -0.235f, 0.235f, 0.71f };
+            float el = (float)(esp_timer_get_time() - holo_t0_us) / 1000000.0f;
+            if (el >= 5.85f) {
+                holo_active = false;
+                holo_card_key = -1; holo_card_open = 0.0f;
+                holo_next = now + pdMS_TO_TICKS(45000 + (int)(frand() * 30000));
+                display_clear();
+                last_m = NULL; shown_bub[0] = 1; shown_bub[1] = 0; shown_bstate = -99;
+            } else if (el < 0.78f) {
+                // 阶段 1：哆啦A梦圆手从左往右挥，过 32% 后全息台才紧跟着带弹性展开（延迟跟随）
+                float u = el / 0.78f;
+                float hu = -1.08f + ease_in_out_cubic(u) * 2.08f;
+                float ou = (u - 0.32f) / 0.66f;
+                if (ou < 0.0f) ou = 0.0f; else if (ou > 1.0f) ou = 1.0f;
+                hd.open_amt = (ou > 0.0f) ? fminf(1.0f, ease_out_back(ou)) : 0.0f;
+                hd.hand_x = 233.0f + hu * 156.0f;
+                hd.hand_y = 352.0f + (1.0f - hu * hu) * 28.0f - 2.0f;
+                hd.hand_sx = 1.14f; hd.hand_sy = 0.88f;
+                hd.hand_alpha = (u < 0.14f) ? (u / 0.14f) : 1.0f;
+                for (int i = 0; i < 10; i++) {
+                    float tu = hu - (9 - i) * 0.085f;
+                    if (tu >= -1.08f) {
+                        hd.trail_x[hd.trail_n] = 233.0f + tu * 156.0f;
+                        hd.trail_y[hd.trail_n] = 352.0f + (1.0f - tu * tu) * 28.0f - 2.0f;
+                        hd.trail_n++;
+                    }
+                }
+                tgt_eye_dx = hu * 14.0f;
+                tgt_eye_dy = 6.0f * hd.open_amt;
+                tgt_eye_lift = -46.0f * hd.open_amt;
+            } else if (el < 2.90f) {
+                // 阶段 2：跳跃滑到光砖 A → 压扁轻点出涟漪 → A 页面弹性展开到面前
+                hd.open_amt = 1.0f;
+                float tloc = el - 0.78f;
+                float ut = TILE_U[holo_sec_a];
+                float mu = tloc / 0.48f; if (mu > 1.0f) mu = 1.0f;
+                float cu = 1.0f + (ut - 1.0f) * ease_in_out_cubic(mu);
+                float hop = sinf(mu * 3.1415926f) * 20.0f;
+                float tap_dip = 0.0f;
+                if (tloc >= 0.48f && tloc < 0.84f) {
+                    float tu = (tloc - 0.48f) / 0.36f;
+                    tap_dip = sinf(tu * 3.1415926f);
+                    hd.tap_pulse = fmaxf(0.0f, 1.0f - tu * 1.15f);
+                    hd.hand_sx = 1.0f + tap_dip * 0.22f;
+                    hd.hand_sy = 1.0f - tap_dip * 0.22f;
+                } else if (mu < 1.0f) {
+                    float hs = sinf(mu * 3.1415926f) * 0.14f;
+                    hd.hand_sx = 1.0f - hs * 0.6f;
+                    hd.hand_sy = 1.0f + hs;
+                }
+                card_fx = 233.0f + ut * 156.0f;
+                card_fy = 352.0f + (1.0f - ut * ut) * 28.0f;
+                hd.hand_x = 233.0f + cu * 156.0f;
+                hd.hand_y = 352.0f + (1.0f - cu * cu) * 28.0f + 4.0f - hop - tap_dip * 6.0f;
+                hd.hand_alpha = 1.0f;
+                if (tloc >= 0.56f && tloc < 1.88f) {
+                    want_key = holo_sec_a; want_card = holo_sec_a;
+                    hd.hand_y += 8.0f * fminf(1.0f, (tloc - 0.56f) / 0.30f);
+                    hd.hand_alpha = 0.85f;
+                }
+                tgt_eye_dx = (want_card >= 0) ? (ut * 6.0f) : (cu * 15.0f);
+                tgt_eye_dy = (want_card >= 0) ? 12.0f : 9.0f;
+                tgt_eye_lift = -48.0f;
+            } else if (el < 4.95f) {
+                // 阶段 3：A 卡收回 → 跳跃滑到光砖 B → 轻点 → B 页面弹性展开到面前
+                hd.open_amt = 1.0f;
+                float tloc = el - 2.90f;
+                float uf = TILE_U[holo_sec_a], ut = TILE_U[holo_sec_b];
+                float mu = tloc / 0.48f; if (mu > 1.0f) mu = 1.0f;
+                float cu = uf + (ut - uf) * ease_in_out_cubic(mu);
+                float hop = sinf(mu * 3.1415926f) * 20.0f;
+                float tap_dip = 0.0f;
+                if (tloc >= 0.48f && tloc < 0.84f) {
+                    float tu = (tloc - 0.48f) / 0.36f;
+                    tap_dip = sinf(tu * 3.1415926f);
+                    hd.tap_pulse = fmaxf(0.0f, 1.0f - tu * 1.15f);
+                    hd.hand_sx = 1.0f + tap_dip * 0.22f;
+                    hd.hand_sy = 1.0f - tap_dip * 0.22f;
+                } else if (mu < 1.0f) {
+                    float hs = sinf(mu * 3.1415926f) * 0.14f;
+                    hd.hand_sx = 1.0f - hs * 0.6f;
+                    hd.hand_sy = 1.0f + hs;
+                }
+                card_fx = 233.0f + ut * 156.0f;
+                card_fy = 352.0f + (1.0f - ut * ut) * 28.0f;
+                hd.hand_x = 233.0f + cu * 156.0f;
+                hd.hand_y = 352.0f + (1.0f - cu * cu) * 28.0f + 4.0f - hop - tap_dip * 6.0f;
+                hd.hand_alpha = 1.0f;
+                if (tloc >= 0.56f && tloc < 1.82f) {
+                    want_key = holo_sec_b; want_card = holo_sec_b;
+                    hd.hand_y += 8.0f * fminf(1.0f, (tloc - 0.56f) / 0.30f);
+                    hd.hand_alpha = 0.85f;
+                }
+                tgt_eye_dx = (want_card >= 0) ? (ut * 6.0f) : (cu * 15.0f);
+                tgt_eye_dy = (want_card >= 0) ? 12.0f : 9.0f;
+                tgt_eye_lift = -48.0f;
+            } else {
+                // 阶段 4：圆手先摆到右侧起手，再从右往左挥过 34% 后顺势扫关全息台
+                float u = (el - 4.95f) / 0.90f; if (u > 1.0f) u = 1.0f;
+                float hu;
+                if (u < 0.26f) {
+                    float wu = ease_in_out_cubic(u / 0.26f);
+                    hu = TILE_U[holo_sec_b] + (1.02f - TILE_U[holo_sec_b]) * wu;
+                    hd.open_amt = 1.0f;
+                    hd.hand_alpha = 1.0f;
+                } else {
+                    float su = (u - 0.26f) / 0.74f;
+                    hu = 1.02f - ease_in_out_cubic(su) * 2.12f;
+                    float cu = (su - 0.34f) / 0.60f;
+                    if (cu < 0.0f) cu = 0.0f; else if (cu > 1.0f) cu = 1.0f;
+                    hd.open_amt = 1.0f - ease_in_out_cubic(cu);
+                    hd.hand_sx = 1.16f; hd.hand_sy = 0.86f;
+                    hd.hand_alpha = (su > 0.80f) ? (1.0f - su) / 0.20f : 1.0f;
+                    for (int i = 0; i < 9; i++) {
+                        float tu = hu + (8 - i) * 0.085f;
+                        if (tu <= 1.06f) {
+                            hd.trail_x[hd.trail_n] = 233.0f + tu * 156.0f;
+                            hd.trail_y[hd.trail_n] = 352.0f + (1.0f - tu * tu) * 28.0f - 2.0f;
+                            hd.trail_n++;
+                        }
+                    }
+                }
+                hd.hand_x = 233.0f + hu * 156.0f;
+                hd.hand_y = 352.0f + (1.0f - hu * hu) * 28.0f - 2.0f;
+                tgt_eye_dx = hu * 12.0f * fmaxf(0.2f, hd.open_amt);
+                tgt_eye_dy = 6.0f * hd.open_amt;
+                tgt_eye_lift = -46.0f * hd.open_amt;
+            }
+        }
+
+        // 平滑补间：光砖亮度、展开卡弹性缩放、眼神抬起与注视
+        for (int i = 0; i < 4; i++) {
+            holo_tglow[i] += ((i == want_key ? 1.0f : 0.0f) - holo_tglow[i]) * 0.24f;
+            hd.tile_glow[i] = holo_tglow[i];
+        }
+        if (want_card >= 0) {
+            if (holo_card_key != want_card) {
+                holo_card_key = want_card;
+                holo_card_fx = card_fx;
+                holo_card_fy = card_fy;
+            }
+            holo_card_open += (1.04f - holo_card_open) * 0.24f;
+            if (holo_card_open > 1.0f) holo_card_open += (1.0f - holo_card_open) * 0.30f;
+        } else {
+            holo_card_open += (0.0f - holo_card_open) * 0.28f;
+            if (holo_card_open < 0.02f) { holo_card_open = 0.0f; holo_card_key = -1; }
+        }
+        hd.card_key = holo_card_key;
+        hd.card_open = holo_card_open;
+        hd.card_from_x = holo_card_fx;
+        hd.card_from_y = holo_card_fy;
+
         if (petting) {
             // 摸头：气泡带冒脉动爱心（越满足越多颗），松手后强制重画文字气泡
             display_hearts(pet > 0.95f ? 3 : (pet > 0.55f ? 2 : 1), (float)t * 0.18f);
             shown_bub[0] = 1; shown_bub[1] = 0;
-        } else {
-            // 想显示的气泡：连不上 / 事件 / 网络层动态气泡
+        } else if (!holo_active) {
+            // 想显示的气泡：解锁提示 / 连不上 / 事件 / 网络层动态气泡（全息台期间由展开卡负责显示）
             if (touch_hint_active && (int32_t)(xTaskGetTickCount() - touch_hint_until) >= 0) {
                 touch_hint_active = false;
                 shown_bub[0] = 1; shown_bub[1] = 0;       // 提示到期后强制恢复网络气泡
@@ -311,12 +618,27 @@ void app_main(void)
             }
         }
 
-        // 电量：摸头时亮出，松手清掉
-        int bstate = petting ? (g_batt * 4 + (g_charging ? 1 : 0)) : -1;
-        if (bstate != shown_bstate) {
-            shown_bstate = bstate;
+        // 顶部状态条：摸头时亮电量；解锁窗口内显示细倒计时条；其余清空
+        int top_state = -1;
+        float unlock_frac = 0.0f;
+        if (petting) {
+            top_state = 1000 + g_batt * 4 + (g_charging ? 1 : 0);
+        } else if (touch_window_open) {
+            int32_t rem = (int32_t)(touch_unlock_until - now);
+            int32_t tot = (int32_t)pdMS_TO_TICKS(TOUCH_UNLOCK_MS);
+            if (rem > 0 && tot > 0) {
+                unlock_frac = (float)rem / (float)tot;
+                if (unlock_frac > 1.0f) unlock_frac = 1.0f;
+                int step = (int)lroundf(unlock_frac * 24.0f);
+                if (step < 1) step = 1;
+                top_state = step;
+            }
+        }
+        if (top_state != shown_bstate) {
+            shown_bstate = top_state;
             if (petting) { power_read(); display_battery(g_batt, g_charging); }
-            else display_battery(-1, false);
+            else if (top_state > 0) { display_unlock_bar(unlock_frac); }
+            else { display_unlock_bar(0.0f); }
         }
 
         // 眨眼（仅启用 blink 的表情）
@@ -342,9 +664,9 @@ void app_main(void)
         if (gaze_hold > 0 && --gaze_hold == 0) gaze_target = 0.0f;
         gx += (gaze_target - gx) * 0.18f;
 
-        // IMU：重力倾斜眼神 + 拿起唤醒 + 摇一摇
-        float ax, ay, az;
-        if (g_imu_ok && imu_read(&ax, &ay, &az)) {
+        // IMU：复用本拍单次采样（重力倾斜眼神 + 拿起唤醒 + 摇一摇）
+        if (imu_valid && imu_fresh) {
+            float ax = imu_ax, ay = imu_ay, az = imu_az;
             float target = ay * 34.0f;                    // 左右倾(ay) → 眼神横偏
             if (target > 17.0f) target = 17.0f; else if (target < -17.0f) target = -17.0f;
             tilt += (target - tilt) * 0.15f;
@@ -380,14 +702,26 @@ void app_main(void)
         }
         float tg = (fabsf(tilt) < 2.0f) ? 0.0f : tilt;   // 死区，去静止噪声
 
-        // 朝向：被摸时朝手指蹭；否则正常瞟眼/抖 + 重力偏
+        // 朝向：被摸时朝手指蹭；全息台期间眼睛平滑抬起注视圆手与展开卡；否则正常瞟眼 + 重力偏 + 极慢防烧屏漂移
+        float drift_x = sinf((float)now * 0.000031f) * 4.5f;
+        float drift_y = cosf((float)now * 0.000023f) * 3.5f;
+        if (!holo_active) {
+            tgt_eye_dx = gx + tg + drift_x;
+            tgt_eye_dy = drift_y;
+            tgt_eye_lift = 0.0f;
+        }
+        holo_eye_dx   += (tgt_eye_dx   - holo_eye_dx)   * 0.18f;
+        holo_eye_dy   += (tgt_eye_dy   - holo_eye_dy)   * 0.18f;
+        holo_eye_lift += (tgt_eye_lift - holo_eye_lift) * 0.16f;
+
         float gx_eff;
         if (petting) {
             float lean = (g_tx - LCD_W / 2) * 0.16f;
             if (lean > 16.0f) lean = 16.0f; else if (lean < -16.0f) lean = -16.0f;
             gx_eff = lean;
         } else {
-            gx_eff = gx + tg;
+            gx_eff = holo_eye_dx;
+            by += holo_eye_lift + holo_eye_dy;
             if (m->shake) gx_eff += sinf((float)t * 0.9f) * 3.0f;
         }
 
@@ -395,17 +729,65 @@ void app_main(void)
         int wantb = (!petting && m == &MOODS[M_SLEEPY]) ? BRIGHT_SLEEPY : g_user_bright;
         if (wantb != cur_bright) { display_brightness(wantb); cur_bright = wantb; }
 
-        // 省电·按需渲染：画面实际没变（呼吸没跨像素/没眨眼/没瞟动/配件没落/没换表情）就不重画
+        // 表情参数 + 腮红平滑补间（hw / hh / glow / 光晕色 / blush lerp），收敛后贴合目标值以便省电休眠
+        float want_blush = m->blush ? (petting ? 1.45f : 1.0f) : 0.0f;
+        bool morphing = false;
+        if (!anim_seeded) {
+            anim_hw = m->hw; anim_hh = m->hh; anim_glow = m->glow;
+            anim_gr = m->glow_r; anim_gg = m->glow_g; anim_gb = m->glow_b;
+            anim_blush = want_blush;
+            anim_seeded = true;
+        } else {
+            const float k = 0.28f;
+            anim_hw    += (m->hw     - anim_hw)    * k;
+            anim_hh    += (m->hh     - anim_hh)    * k;
+            anim_glow  += (m->glow   - anim_glow)  * k;
+            anim_gr    += (m->glow_r - anim_gr)    * k;
+            anim_gg    += (m->glow_g - anim_gg)    * k;
+            anim_gb    += (m->glow_b - anim_gb)    * k;
+            anim_blush += (want_blush - anim_blush) * 0.14f;
+            if (fabsf(m->hw - anim_hw) < 0.35f && fabsf(m->hh - anim_hh) < 0.35f &&
+                fabsf(m->glow - anim_glow) < 0.35f &&
+                fabsf(m->glow_r - anim_gr) < 0.015f &&
+                fabsf(m->glow_g - anim_gg) < 0.015f &&
+                fabsf(m->glow_b - anim_gb) < 0.015f &&
+                fabsf(want_blush - anim_blush) < 0.02f &&
+                fabsf(holo_eye_lift) < 0.4f) {
+                anim_hw = m->hw; anim_hh = m->hh; anim_glow = m->glow;
+                anim_gr = m->glow_r; anim_gg = m->glow_g; anim_gb = m->glow_b;
+                anim_blush = want_blush;
+                holo_eye_lift = 0.0f;
+            } else {
+                morphing = true;
+            }
+        }
+        display_set_blush(anim_blush);
+
+        // 省电·按需渲染：画面实际没变就不重画；全息台期间连续合成推屏
         int by_q = (int)lroundf(by), gx_q = (int)lroundf(gx_eff), ok_q = (int)lroundf(openK * 20);
         int sw_q = m->sweat ? (int)((t * 2) % 92) : -1;
         int tr_q = m->tear  ? (int)((t * 2) % 56) : -1;
-        bool need = (m != last_m) || (by_q != last_by) || (gx_q != last_gx) ||
+        bool need = holo_active || morphing || (m != last_m) || (by_q != last_by) || (gx_q != last_gx) ||
                     (ok_q != last_ok) || (sw_q != last_sw) || (tr_q != last_tr);
         if (need) {
-            display_face(m, t, by, gx_eff, openK);
+            mood_t render_m = *m;
+            render_m.hw = anim_hw; render_m.hh = anim_hh; render_m.glow = anim_glow;
+            render_m.glow_r = anim_gr; render_m.glow_g = anim_gg; render_m.glow_b = anim_gb;
+            if (holo_active) {
+                display_face_buf(&render_m, t, by, gx_eff, openK);
+                display_holo_deck(&hd);
+            } else {
+                display_face(&render_m, t, by, gx_eff, openK);
+            }
             last_m = m; last_by = by_q; last_gx = gx_q; last_ok = ok_q; last_sw = sw_q; last_tr = tr_q;
         }
         t++;
-        vTaskDelay(pdMS_TO_TICKS(need ? 12 : 70));   // 画了短歇；没画就多睡省电（计数节奏 ~12Hz 不变）
+        vTaskDelay(holo_active ? 1 : pdMS_TO_TICKS(need ? 12 : 70));   // 全息动画全速跑(1ms tick)；常态按需省电
     }
+}
+
+void app_main(void)
+{
+    // 把显示渲染主循环独立钉在 Core 1，避免被 Core 0 的 WiFi/LWIP/esp_timer 抢占抖动
+    xTaskCreatePinnedToCore(render_task, "render", 16384, NULL, 4, NULL, 1);
 }

@@ -7,21 +7,25 @@
 
 static const char *TAG = "mood";
 
-// 六态 + 蔫（移植自 index.html MOODS，眼形为主）
+// 六态 + 蔫/热（移植自 index.html MOODS，眼形为主）
 const mood_t MOODS[] = {
-    //          shape        hw  hh  glow brth  blink  shake  blush  sweat  tear   bubble
-    {"happy",     EYE_ROUND,   38, 52, 26, 1.0f, true,  false, true,  false, false, ""},
-    {"grin",      EYE_HAPPY,   46, 34, 24, 1.0f, false, false, true,  false, false, ""},
-    {"busy",      EYE_STRAIN,  38, 28, 16, 1.9f, true,  false, false, true,  false, "clash 满载…"},
-    {"surprised", EYE_WIDE,    48, 60, 34, 1.0f, true,  false, true,  false, false, "咦？新设备"},
-    {"offline",   EYE_SQUEEZE, 40, 44, 14, 1.0f, false, true,  false, false, true,  "WAN 掉了…"},
-    {"sleepy",    EYE_SLEEPY,  42, 30, 12, 0.5f, false, false, false, false, false, "z z z"},
-    {"wilt",      EYE_STRAIN,  38, 26, 14, 0.7f, true,  false, false, false, false, ""},
+    //          shape        hw  hh  glow   glow_r glow_g glow_b  brth  blink  shake  blush  sweat  tear   bubble
+    {"happy",     EYE_ROUND,   38, 52, 26,  0.78f, 0.92f, 1.00f,  1.0f, true,  false, true,  false, false, ""},
+    {"grin",      EYE_HAPPY,   46, 34, 24,  0.55f, 1.00f, 0.86f,  1.0f, false, false, true,  false, false, ""},
+    {"busy",      EYE_STRAIN,  38, 28, 16,  1.00f, 0.76f, 0.30f,  1.9f, true,  false, false, true,  false, "clash 满载…"},
+    {"surprised", EYE_WIDE,    48, 60, 34,  0.65f, 0.95f, 1.00f,  1.0f, true,  false, true,  false, false, "咦？新设备"},
+    {"offline",   EYE_SQUEEZE, 40, 44, 14,  0.48f, 0.65f, 0.95f,  1.0f, false, true,  false, false, true,  "WAN 掉了…"},
+    {"sleepy",    EYE_SLEEPY,  42, 30, 12,  0.58f, 0.64f, 0.92f,  0.5f, false, false, false, false, false, "z z z"},
+    {"wilt",      EYE_STRAIN,  38, 26, 14,  0.55f, 0.62f, 0.70f,  0.7f, true,  false, false, false, false, ""},
+    {"hot",       EYE_STRAIN,  40, 24, 18,  1.00f, 0.42f, 0.25f,  2.1f, true,  false, true,  true,  false, ""},
 };
 
 stat_t              g_stat = {0};
 int16_t             g_sig_hist[SIG_HIST_N] = {0};
 int                 g_sig_head = 0, g_sig_cnt = 0;
+int32_t             g_dl_hist[THR_HIST_N] = {0};
+int32_t             g_ul_hist[THR_HIST_N] = {0};
+int                 g_thr_head = 0, g_thr_cnt = 0;
 volatile int        g_mood = M_HAPPY;
 char                g_dyn_bub[64] = "";
 char                g_evt_bub[64] = "";
@@ -43,6 +47,40 @@ void mood_note_motion(void) { s_motion_t = xTaskGetTickCount(); }
 static bool s_busy = false;          // 吞吐忙碌迟滞态
 static int  s_sig  = M_HAPPY;        // 信号档迟滞态（grin/happy/wilt）
 static long s_rsrp = -90, s_sinr = 10;  // 上一拍有效信号（滤无效用）
+static int  s_heat = 0;              // 0=正常 1=偏热 2=热 3=过热（带迟滞）
+
+#define HEAT_WARM_ON   45
+#define HEAT_HOT_ON    55
+#define HEAT_CRIT_ON   75
+#define HEAT_WARM_OFF  42
+#define HEAT_HOT_OFF   52
+#define HEAT_CRIT_OFF  70
+
+static int update_heat_level(int online, int temp)
+{
+    if (!online || temp <= 0 || temp > 120) { s_heat = 0; return s_heat; }
+
+    switch (s_heat) {
+        case 3:
+            if (temp < HEAT_CRIT_OFF) s_heat = 2;
+            break;
+        case 2:
+            if (temp >= HEAT_CRIT_ON) s_heat = 3;
+            else if (temp < HEAT_HOT_OFF) s_heat = 1;
+            break;
+        case 1:
+            if (temp >= HEAT_HOT_ON) s_heat = 2;
+            else if (temp < HEAT_WARM_OFF) s_heat = 0;
+            break;
+        default:
+            if (temp >= HEAT_CRIT_ON) s_heat = 3;
+            else if (temp >= HEAT_HOT_ON) s_heat = 2;
+            else if (temp >= HEAT_WARM_ON) s_heat = 1;
+            else s_heat = 0;
+            break;
+    }
+    return s_heat;
+}
 
 static int map_mood(cJSON *j)
 {
@@ -60,9 +98,9 @@ static int map_mood(cJSON *j)
     g_sig_head = (g_sig_head + 1) % SIG_HIST_N;
     if (g_sig_cnt < SIG_HIST_N) g_sig_cnt++;
 
-    // 吞吐轴：忙碌迟滞
-    if (s_busy) { if (thr < 120000) s_busy = false; }
-    else        { if (thr > 250000) s_busy = true;  }
+    // 吞吐轴：忙碌迟滞（5G CPE 正常档：>2.5MB/s 进忙碌，<1.0MB/s 退出）
+    if (s_busy) { if (thr < 1000000) s_busy = false; }
+    else        { if (thr > 2500000) s_busy = true;  }
     if (s_busy) return M_BUSY;
 
     // 信号轴：三档迟滞，边界各留死区，临界不闪
@@ -91,10 +129,16 @@ void mood_update(cJSON *j)
     g_stat.online = online; g_stat.band_count = bandc;
     g_stat.rsrp = (int)jnum(j, "rsrp", 0);  g_stat.sinr = (int)jnum(j, "sinr", 0);
     g_stat.temp = (int)jnum(j, "temp", 0);  g_stat.dl = dl;  g_stat.ul = ul;
+    g_dl_hist[g_thr_head] = (int32_t)(dl / 1000);
+    g_ul_hist[g_thr_head] = (int32_t)(ul / 1000);
+    g_thr_head = (g_thr_head + 1) % THR_HIST_N;
+    if (g_thr_cnt < THR_HIST_N) g_thr_cnt++;
     strncpy(g_stat.mode, mode, sizeof g_stat.mode - 1); g_stat.mode[sizeof g_stat.mode - 1] = 0;
     strncpy(g_stat.band, band, sizeof g_stat.band - 1); g_stat.band[sizeof g_stat.band - 1] = 0;
 
     int target = map_mood(j);
+    int heat = update_heat_level(online, g_stat.temp);
+    if (heat > 0 && target != M_OFFLINE) target = M_HOT;  // 过热优先于忙/困/信号差，离线仍最高优先
 
     // E4 久闲→sleepy：信号好(grin/happy) + 吞吐持续很低 ~5min
     static int idle_polls = 0;
@@ -147,6 +191,10 @@ void mood_update(cJSON *j)
         strcpy(g_dyn_bub, "WAN 掉了…");
     } else if (g_mood == M_SLEEPY) {
         strcpy(g_dyn_bub, "z z z");
+    } else if (g_mood == M_HOT) {
+        if (s_heat >= 3) snprintf(g_dyn_bub, sizeof g_dyn_bub, "过热 %d℃", g_stat.temp);
+        else if (s_heat == 2) snprintf(g_dyn_bub, sizeof g_dyn_bub, "好热 %d℃", g_stat.temp);
+        else snprintf(g_dyn_bub, sizeof g_dyn_bub, "有点烫 %d℃", g_stat.temp);
     } else {
         g_dyn_bub[0] = 0;   // grin/happy/wilt 稳态无气泡
     }
