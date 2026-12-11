@@ -12,6 +12,20 @@
 bool display_init(void);        // 面板 + 分配缓冲 + 清屏；缓冲失败返回 false
 void display_clear(void);
 void display_face(const mood_t *m, int t, float by, float gx, float openK);
+
+// NOMI 微动作 + 360° 指南针重力自平衡 + Cyn (Absolute Solver) 姿态参数
+typedef struct {
+    float roll;           // 画面逆时针旋转角 (rad)，0=正立
+    int   wink_side;      // 0=无, -1=左眼wink(∩), 1=右眼wink(∩)
+    float eye_dy_asym;    // 好奇歪头：左眼 +dy / 右眼 -dy
+    float eye_scale_asym; // 大小眼：左*(1+s) / 右*(1-s)
+    float scale_y;        // 弹性小弹跳纵向缩放 (1.0=正常)
+    bool  cyn_mode;       // Cyn (Absolute Solver) 模式：右眼旋转金色求解器
+    float cyn_angle;      // 求解器符号旋转角 (rad)
+    bool  cyn_glitch;     // 水平故障抖动条纹
+    bool  cyn_x_flash;    // Murder Drone 大号金色 X 杀戮眼闪现
+} face_pose_t;
+void display_face_pose(const mood_t *m, int t, float by, float gx, float openK, const face_pose_t *pose);
 void display_bubble(const char *s);              // 空串=清气泡带
 void display_battery(int pct, bool charging);    // pct<0=清除
 void display_unlock_bar(float frac);             // 顶部解锁进度条（frac<=0 清除，0<frac<=1 进度）
@@ -43,5 +57,6 @@ typedef struct {
     float trail_x[10], trail_y[10];
     int   trail_n;
     int   t;
+    float roll;           // 360° 指南针旋转角 (rad)，0=正立
 } holo_deck_t;
 void display_holo_deck(const holo_deck_t *h);    // 高帧率合成脸+全息台+展开卡+圆手整屏推

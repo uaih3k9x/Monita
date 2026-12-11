@@ -184,12 +184,30 @@ static void render_task(void *arg)
 
     // 省电：按需渲染（画面没真变化就不重画）+ 亮度
     const mood_t *last_m = NULL;
-    int last_by = 0, last_gx = 0, last_ok = 0, last_sw = -2, last_tr = -2;
+    int last_by = 0, last_gx = 0, last_ok = 0, last_sw = -2, last_tr = -2, last_roll_q = 0;
     int cur_bright = BRIGHT_NORMAL;
     bool anim_seeded = false;
     float anim_hw = 38.0f, anim_hh = 52.0f, anim_glow = 26.0f;
     float anim_gr = 0.78f, anim_gg = 0.92f, anim_gb = 1.00f;
     float anim_blush = 1.0f;
+
+    // 360° 指南针式重力自平衡（始终保持脑袋朝上；平放桌面自动锁角防乱转）
+    bool  roll_cal = false;
+    float roll_ax_sign = 1.0f;
+    float roll_target = 0.0f, face_roll = 0.0f;
+
+    // NOMI 风待机微动作（wink / 好奇歪头大小眼 / 双连眨 / 东张西望 / 开心小弹跳）
+    enum { ACT_NONE = 0, ACT_WINK, ACT_CURIOUS, ACT_DBL_BLINK, ACT_PEEK, ACT_BOUNCE };
+    int        nomi_act = ACT_NONE, nomi_dir = 1;
+    int64_t    nomi_t0_us = 0;
+    TickType_t nomi_next = xTaskGetTickCount() + pdMS_TO_TICKS(5000); // 开机 5s 首次俏皮一下
+
+    // Cyn (Absolute Solver) 模式状态：旋转求解器 + 机械歪脖 + 故障闪现 + 旁白台词
+    float      cyn_angle = 0.0f, cyn_tilt = 0.0f, cyn_tilt_tgt = 0.24f;
+    TickType_t cyn_next_tilt = 0, cyn_next_glitch = 0, cyn_glitch_until = 0, cyn_x_until = 0, cyn_next_bub = 0;
+    int        cyn_bub_idx = 0;
+    int64_t    cyn_last_us = esp_timer_get_time();
+    static const char *const CYN_BUBS[] = { "Giggle.", "CALLBACK PING", "[NULL]", "ADMIN: CYN", "Light sip." };
 
     // 自主 2.5D 正面弧形全息台 + 哆啦A梦圆手 + 弹性展开页（开机 12s 首次演示，之后每 45~75s）
     bool       holo_active = false;
@@ -610,7 +628,10 @@ static void render_task(void *arg)
                 shown_bub[0] = 1; shown_bub[1] = 0;       // 提示到期后强制恢复网络气泡
             }
             const char *want = touch_hint_active ? TOUCH_HINT_TEXT
-                             : offline ? "连不上…" : evt ? g_evt_bub : g_dyn_bub;
+                             : offline ? "连不上…"
+                             : evt     ? g_evt_bub
+                             : g_cyn_mode ? CYN_BUBS[cyn_bub_idx]
+                                          : g_dyn_bub;
             if (strncmp(want, shown_bub, sizeof shown_bub) != 0) {   // 台词变了 → 刷气泡
                 strncpy(shown_bub, want, sizeof shown_bub - 1);
                 shown_bub[sizeof shown_bub - 1] = 0;
@@ -665,11 +686,24 @@ static void render_task(void *arg)
         if (gaze_hold > 0 && --gaze_hold == 0) gaze_target = 0.0f;
         gx += (gaze_target - gx) * 0.18f;
 
-        // IMU：复用本拍单次采样（重力倾斜眼神 + 拿起唤醒 + 摇一摇）
+        // IMU：复用本拍单次采样（360° 指南针重力自平衡 + 拿起唤醒 + 摇一摇）
         if (imu_valid && imu_fresh) {
             float ax = imu_ax, ay = imu_ay, az = imu_az;
-            float target = ay * 34.0f;                    // 左右倾(ay) → 眼神横偏
-            if (target > 17.0f) target = 17.0f; else if (target < -17.0f) target = -17.0f;
+            // 启动首次竖持自动标定 ax 正立符号，确保正立时为 0°
+            if (!roll_cal && fabsf(ax) > 0.55f) {
+                roll_ax_sign = (ax >= 0.0f) ? 1.0f : -1.0f;
+                roll_cal = true;
+            }
+            // 屏面重力分量：平放桌面 (inplane < 0.35g) 锁角防乱转，竖起/倾斜时 360° 跟踪
+            float inplane = sqrtf(ax * ax + ay * ay);
+            if (roll_cal && inplane >= 0.40f) {
+                float raw = atan2f(ay, ax * roll_ax_sign); // 右倾为正，逆时针回正
+                // 小角度死区（<5° 贴 0° 方便走 2ms 极速正立通道）
+                roll_target = (fabsf(raw) < 0.09f) ? 0.0f : raw;
+            }
+            // 轻微左右倾时保留少量眼神微偏
+            float target = ay * 16.0f;
+            if (target > 10.0f) target = 10.0f; else if (target < -10.0f) target = -10.0f;
             tilt += (target - tilt) * 0.15f;
 
             float mot = fabsf(sqrtf(ax * ax + ay * ay + az * az) - 1.0f);   // 偏离 1g = 运动量
@@ -703,12 +737,126 @@ static void render_task(void *arg)
         }
         float tg = (fabsf(tilt) < 2.0f) ? 0.0f : tilt;   // 死区，去静止噪声
 
-        // 朝向：被摸时朝手指蹭；全息台期间眼睛平滑抬起注视圆手与展开卡；否则正常瞟眼 + 重力偏 + 极慢防烧屏漂移
+        // ── NOMI 风待机微动作调度（清醒空闲时每 12~22s 随机触发一个小动作）──
+        if (nomi_act != ACT_NONE && (petting || holo_active || offline || evt || m == &MOODS[M_SLEEPY])) {
+            nomi_act = ACT_NONE;
+        }
+        if (nomi_act == ACT_NONE && !petting && !holo_active && !offline && !evt &&
+            m != &MOODS[M_SLEEPY] && (int32_t)(now - nomi_next) >= 0) {
+            nomi_act = 1 + (int)(esp_random() % 5);
+            nomi_dir = (esp_random() & 1) ? 1 : -1;
+            nomi_t0_us = esp_timer_get_time();
+        }
+
+        face_pose_t pose = { .roll = 0.0f, .wink_side = 0, .eye_dy_asym = 0.0f,
+                             .eye_scale_asym = 0.0f, .scale_y = 1.0f };
+        float act_roll_add = 0.0f, act_gx_add = 0.0f, act_by_add = 0.0f;
+        if (nomi_act != ACT_NONE) {
+            float el = (float)(esp_timer_get_time() - nomi_t0_us) / 1000000.0f;
+            bool done = false;
+            switch (nomi_act) {
+                case ACT_WINK: // 俏皮 Wink (0.75s)
+                    if (el >= 0.75f) { done = true; }
+                    else {
+                        pose.wink_side = nomi_dir;
+                        act_by_add = -sinf((el / 0.75f) * 3.1415926f) * 4.5f;
+                    }
+                    break;
+                case ACT_CURIOUS: // 好奇歪头 + 大小眼 (1.45s)
+                    if (el >= 1.45f) { done = true; }
+                    else {
+                        float u = el < 0.25f ? (el / 0.25f) : (el > 1.15f ? (1.45f - el) / 0.30f : 1.0f);
+                        float e = u * u * (3.0f - 2.0f * u);
+                        act_roll_add = (float)nomi_dir * 0.19f * e; // ~11° 歪头
+                        pose.eye_dy_asym = (float)nomi_dir * 6.5f * e;
+                        pose.eye_scale_asym = (float)nomi_dir * 0.10f * e;
+                    }
+                    break;
+                case ACT_DBL_BLINK: // 灵动双连眨 (0.52s)
+                    if (el >= 0.52f) { done = true; }
+                    else if (m->blink) {
+                        float phase = (el < 0.26f) ? (el / 0.26f) : ((el - 0.26f) / 0.26f);
+                        openK = 1.0f - sinf(phase * 3.1415926f) * 0.94f;
+                    }
+                    break;
+                case ACT_PEEK: // 东张西望 (1.70s)：左瞄 → 右瞄 → 回中
+                    if (el >= 1.70f) { done = true; }
+                    else if (el < 0.85f) {
+                        float u = el / 0.85f;
+                        act_gx_add = -(float)nomi_dir * sinf(u * 3.1415926f) * 16.0f;
+                    } else {
+                        float u = (el - 0.85f) / 0.85f;
+                        act_gx_add = (float)nomi_dir * sinf(u * 3.1415926f) * 16.0f;
+                    }
+                    break;
+                case ACT_BOUNCE: // 开心小弹跳 (0.84s)：Q 弹两下
+                    if (el >= 0.84f) { done = true; }
+                    else {
+                        float p = (el < 0.42f) ? (el / 0.42f) : ((el - 0.42f) / 0.42f);
+                        float s = sinf(p * 3.1415926f);
+                        act_by_add = -s * 12.0f;
+                        pose.scale_y = 1.0f + s * 0.12f - (1.0f - s) * 0.05f;
+                    }
+                    break;
+                default: done = true; break;
+            }
+            if (done) {
+                nomi_act = ACT_NONE;
+                nomi_next = now + pdMS_TO_TICKS(12000 + (int)(frand() * 10000));
+            }
+        }
+
+        // ── Cyn (Absolute Solver) 模式更新：金色求解器旋转 + 机械歪脖 + 故障/X 闪现 ──
+        int64_t now_us = esp_timer_get_time();
+        float dt_s = (float)(now_us - cyn_last_us) / 1000000.0f;
+        if (dt_s < 0.0f || dt_s > 0.2f) dt_s = 0.02f;
+        cyn_last_us = now_us;
+        if (g_cyn_mode && !petting && !holo_active) {
+            cyn_angle += dt_s * 0.90f;
+            if (cyn_angle > 6.2831853f) cyn_angle -= 6.2831853f;
+            if ((int32_t)(now - cyn_next_tilt) >= 0) {
+                static const float CTILTS[6] = { -0.34f, -0.22f, 0.24f, 0.36f, -0.28f, 0.18f };
+                cyn_tilt_tgt = CTILTS[esp_random() % 6];
+                cyn_next_tilt = now + pdMS_TO_TICKS(2000 + (int)(frand() * 2400));
+            }
+            cyn_tilt += (cyn_tilt_tgt - cyn_tilt) * 0.20f;
+            if ((int32_t)(now - cyn_next_glitch) >= 0) {
+                cyn_glitch_until = now + pdMS_TO_TICKS(220 + (int)(frand() * 200));
+                if ((esp_random() % 100) < 42) cyn_x_until = now + pdMS_TO_TICKS(320);
+                cyn_next_glitch = now + pdMS_TO_TICKS(4500 + (int)(frand() * 4500));
+            }
+            if ((int32_t)(now - cyn_next_bub) >= 0) {
+                cyn_bub_idx = (cyn_bub_idx + 1) % (int)(sizeof(CYN_BUBS) / sizeof(CYN_BUBS[0]));
+                cyn_next_bub = now + pdMS_TO_TICKS(3800 + (int)(frand() * 2200));
+            }
+            pose.cyn_mode    = true;
+            pose.cyn_angle   = cyn_angle;
+            pose.cyn_glitch  = ((int32_t)(now - cyn_glitch_until) < 0);
+            pose.cyn_x_flash = ((int32_t)(now - cyn_x_until) < 0);
+            act_roll_add    += cyn_tilt;
+        } else {
+            cyn_tilt += (0.0f - cyn_tilt) * 0.20f;
+            pose.cyn_mode = g_cyn_mode;
+            pose.cyn_angle = cyn_angle;
+        }
+
+        // 最短路径平滑插值 360° 指南针旋转角（全息台期间也保持重力自平衡！）
+        float want_roll = roll_target + act_roll_add;
+        float rdiff = want_roll - face_roll;
+        while (rdiff >  3.1415926f) rdiff -= 6.2831853f;
+        while (rdiff < -3.1415926f) rdiff += 6.2831853f;
+        face_roll += rdiff * 0.22f;
+        if (fabsf(rdiff) < 0.012f && fabsf(want_roll) < 0.012f) face_roll = 0.0f;
+        while (face_roll >  3.1415926f) face_roll -= 6.2831853f;
+        while (face_roll < -3.1415926f) face_roll += 6.2831853f;
+        pose.roll = face_roll;
+
+        // 朝向：被摸时朝手指蹭；全息台期间眼睛平滑抬起注视圆手与展开卡；否则正常瞟眼 + 微动作 + 极慢防烧屏漂移
         float drift_x = sinf((float)now * 0.000031f) * 4.5f;
         float drift_y = cosf((float)now * 0.000023f) * 3.5f;
         if (!holo_active) {
-            tgt_eye_dx = gx + tg + drift_x;
-            tgt_eye_dy = drift_y;
+            tgt_eye_dx = gx + tg + drift_x + act_gx_add;
+            tgt_eye_dy = drift_y + act_by_add;
             tgt_eye_lift = 0.0f;
         }
         holo_eye_dx   += (tgt_eye_dx   - holo_eye_dx)   * 0.18f;
@@ -731,11 +879,14 @@ static void render_task(void *arg)
         if (wantb != cur_bright) { display_brightness(wantb); cur_bright = wantb; }
 
         // 表情参数 + 腮红平滑补间（hw / hh / glow / 光晕色 / blush lerp），收敛后贴合目标值以便省电休眠
+        float tgt_gr = g_cyn_mode ? 1.00f : m->glow_r;
+        float tgt_gg = g_cyn_mode ? 0.80f : m->glow_g;
+        float tgt_gb = g_cyn_mode ? 0.16f : m->glow_b;
         float want_blush = m->blush ? (petting ? 1.45f : 1.0f) : 0.0f;
         bool morphing = false;
         if (!anim_seeded) {
             anim_hw = m->hw; anim_hh = m->hh; anim_glow = m->glow;
-            anim_gr = m->glow_r; anim_gg = m->glow_g; anim_gb = m->glow_b;
+            anim_gr = tgt_gr; anim_gg = tgt_gg; anim_gb = tgt_gb;
             anim_blush = want_blush;
             anim_seeded = true;
         } else {
@@ -743,19 +894,19 @@ static void render_task(void *arg)
             anim_hw    += (m->hw     - anim_hw)    * k;
             anim_hh    += (m->hh     - anim_hh)    * k;
             anim_glow  += (m->glow   - anim_glow)  * k;
-            anim_gr    += (m->glow_r - anim_gr)    * k;
-            anim_gg    += (m->glow_g - anim_gg)    * k;
-            anim_gb    += (m->glow_b - anim_gb)    * k;
+            anim_gr    += (tgt_gr    - anim_gr)    * k;
+            anim_gg    += (tgt_gg    - anim_gg)    * k;
+            anim_gb    += (tgt_gb    - anim_gb)    * k;
             anim_blush += (want_blush - anim_blush) * 0.14f;
             if (fabsf(m->hw - anim_hw) < 0.35f && fabsf(m->hh - anim_hh) < 0.35f &&
                 fabsf(m->glow - anim_glow) < 0.35f &&
-                fabsf(m->glow_r - anim_gr) < 0.015f &&
-                fabsf(m->glow_g - anim_gg) < 0.015f &&
-                fabsf(m->glow_b - anim_gb) < 0.015f &&
+                fabsf(tgt_gr - anim_gr) < 0.015f &&
+                fabsf(tgt_gg - anim_gg) < 0.015f &&
+                fabsf(tgt_gb - anim_gb) < 0.015f &&
                 fabsf(want_blush - anim_blush) < 0.02f &&
                 fabsf(holo_eye_lift) < 0.4f) {
                 anim_hw = m->hw; anim_hh = m->hh; anim_glow = m->glow;
-                anim_gr = m->glow_r; anim_gg = m->glow_g; anim_gb = m->glow_b;
+                anim_gr = tgt_gr; anim_gg = tgt_gg; anim_gb = tgt_gb;
                 anim_blush = want_blush;
                 holo_eye_lift = 0.0f;
             } else {
@@ -764,26 +915,32 @@ static void render_task(void *arg)
         }
         display_set_blush(anim_blush);
 
-        // 省电·按需渲染：画面实际没变就不重画；全息台期间连续合成推屏
+        // 省电·按需渲染：画面实际没变就不重画；全息台 / 旋转 / 微动作 / Cyn 旋转期间连续推屏
         int by_q = (int)lroundf(by), gx_q = (int)lroundf(gx_eff), ok_q = (int)lroundf(openK * 20);
         int sw_q = m->sweat ? (int)((t * 2) % 92) : -1;
         int tr_q = m->tear  ? (int)((t * 2) % 56) : -1;
-        bool need = holo_active || holo_flush_clean || morphing || (m != last_m) || (by_q != last_by) || (gx_q != last_gx) ||
+        int roll_q = (int)lroundf(pose.roll * 50.0f);
+        bool need = holo_active || holo_flush_clean || g_cyn_mode || (nomi_act != ACT_NONE) ||
+                    (roll_q != last_roll_q) || morphing || (m != last_m) ||
+                    (by_q != last_by) || (gx_q != last_gx) ||
                     (ok_q != last_ok) || (sw_q != last_sw) || (tr_q != last_tr);
         if (need) {
             mood_t render_m = *m;
             render_m.hw = anim_hw; render_m.hh = anim_hh; render_m.glow = anim_glow;
             render_m.glow_r = anim_gr; render_m.glow_g = anim_gg; render_m.glow_b = anim_gb;
             if (holo_active || holo_flush_clean) {
+                hd.roll = face_roll;
                 display_face_buf(&render_m, t, by, gx_eff, openK);
                 display_holo_deck(&hd);
             } else {
-                display_face(&render_m, t, by, gx_eff, openK);
+                display_face_pose(&render_m, t, by, gx_eff, openK, &pose);
             }
-            last_m = m; last_by = by_q; last_gx = gx_q; last_ok = ok_q; last_sw = sw_q; last_tr = tr_q;
+            last_m = m; last_by = by_q; last_gx = gx_q; last_ok = ok_q;
+            last_sw = sw_q; last_tr = tr_q; last_roll_q = roll_q;
         }
         t++;
-        vTaskDelay(holo_active ? 1 : pdMS_TO_TICKS(need ? 12 : 70));   // 全息动画全速跑(1ms tick)；常态按需省电
+        bool fast_anim = holo_active || g_cyn_mode || (nomi_act != ACT_NONE) || (fabsf(rdiff) > 0.03f);
+        vTaskDelay(fast_anim ? 1 : pdMS_TO_TICKS(need ? 12 : 70));   // 动画/旋转全速跑；常态按需省电
     }
 }
 

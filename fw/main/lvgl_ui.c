@@ -11,6 +11,7 @@
 volatile int  g_user_bright   = 70;
 volatile bool g_badge_refresh = false;
 volatile bool g_lvgl_exit     = false;
+volatile bool g_cyn_mode      = false;
 
 static bool s_touch_enabled = false;            // 包挂默认锁触摸；由主循环按键解锁
 static lv_obj_t *s_dash, *s_settings;           // 两个屏
@@ -25,7 +26,8 @@ static lv_chart_series_t *d_dl, *d_ul;          // DL(绿) / UL(琥珀) KB/s
 // Settings 控件
 static lv_obj_t *s_bright_slider;               // 亮度滑块
 static lv_obj_t *s_bright_val;                  // 亮度百分比标签
-static lv_obj_t *s_refresh_lbl;                 // Refresh Badge 按钮文字
+static lv_obj_t *s_refresh_lbl;                 // Badge 按钮文字
+static lv_obj_t *s_cyn_btn, *s_cyn_lbl;         // Cyn Mode 开关按钮
 static lv_timer_t *s_refresh_timer = NULL;      // 1800ms 一次性复位定时器
 static lv_obj_t *s_wifi;                        // 系统信息卡片多行标签
 
@@ -91,7 +93,7 @@ static void refresh_reset_cb(lv_timer_t *t)
 {
     (void)t;
     s_refresh_timer = NULL;
-    if (s_refresh_lbl) lv_label_set_text(s_refresh_lbl, "Refresh Badge");
+    if (s_refresh_lbl) lv_label_set_text(s_refresh_lbl, "Badge");
 }
 
 static void refresh_cb(lv_event_t *e)
@@ -111,6 +113,29 @@ static void back_cb(lv_event_t *e)
 {
     (void)e;
     g_lvgl_exit = true;
+}
+
+static void cyn_sync_style(void)
+{
+    if (!s_cyn_btn || !s_cyn_lbl) return;
+    if (g_cyn_mode) {
+        lv_obj_set_style_bg_color(s_cyn_btn, lv_color_hex(0x3A2E08), 0);
+        lv_obj_set_style_border_color(s_cyn_btn, lv_color_hex(0xFFD43B), 0);
+        lv_obj_set_style_text_color(s_cyn_lbl, lv_color_hex(0xFFE066), 0);
+        lv_label_set_text(s_cyn_lbl, "Cyn: ON");
+    } else {
+        lv_obj_set_style_bg_color(s_cyn_btn, lv_color_hex(COL_BTN_SEC_BG), 0);
+        lv_obj_set_style_border_color(s_cyn_btn, lv_color_hex(COL_BTN_SEC_BD), 0);
+        lv_obj_set_style_text_color(s_cyn_lbl, lv_color_hex(COL_TEXT_LIGHT), 0);
+        lv_label_set_text(s_cyn_lbl, "Cyn: OFF");
+    }
+}
+
+static void cyn_cb(lv_event_t *e)
+{
+    (void)e;
+    g_cyn_mode = !g_cyn_mode;
+    cyn_sync_style();
 }
 
 // 底部页码指示点（4 个 6×6 小圆点，居中于 y=414）
@@ -472,10 +497,10 @@ static void build_settings(void)
     lv_obj_set_style_shadow_width(s_bright_slider, 0, LV_PART_KNOB);
     lv_obj_add_event_cb(s_bright_slider, slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-    // 3. 操作按钮行 (y=180): Refresh Badge (144×42) + Back to Face (136×42)
+    // 3. 操作按钮行 (y=180): Badge (98×42) + Cyn Mode (108×42) + Home (92×42)
     lv_obj_t *btn = lv_button_create(s_settings);
-    lv_obj_set_size(btn, 144, 42);
-    lv_obj_align(btn, LV_ALIGN_TOP_MID, -74, 180);
+    lv_obj_set_size(btn, 98, 42);
+    lv_obj_align(btn, LV_ALIGN_TOP_MID, -108, 180);
     lv_obj_set_style_radius(btn, 21, 0);
     lv_obj_set_style_bg_color(btn, lv_color_hex(COL_BTN_SEC_BG), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -484,17 +509,33 @@ static void build_settings(void)
     lv_obj_set_style_shadow_width(btn, 0, 0);
     lv_obj_set_style_pad_all(btn, 0, 0);
     s_refresh_lbl = lv_label_create(btn);
-    lv_obj_set_width(s_refresh_lbl, 132);
+    lv_obj_set_width(s_refresh_lbl, 88);
     lv_obj_set_style_text_align(s_refresh_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(s_refresh_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_refresh_lbl, lv_color_hex(COL_TEXT_LIGHT), 0);
-    lv_label_set_text(s_refresh_lbl, "Refresh Badge");
+    lv_label_set_text(s_refresh_lbl, "Badge");
     lv_obj_center(s_refresh_lbl);
     lv_obj_add_event_cb(btn, refresh_cb, LV_EVENT_CLICKED, NULL);
 
+    s_cyn_btn = lv_button_create(s_settings);
+    lv_obj_set_size(s_cyn_btn, 108, 42);
+    lv_obj_align(s_cyn_btn, LV_ALIGN_TOP_MID, 0, 180);
+    lv_obj_set_style_radius(s_cyn_btn, 21, 0);
+    lv_obj_set_style_bg_opa(s_cyn_btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_cyn_btn, 1, 0);
+    lv_obj_set_style_shadow_width(s_cyn_btn, 0, 0);
+    lv_obj_set_style_pad_all(s_cyn_btn, 0, 0);
+    s_cyn_lbl = lv_label_create(s_cyn_btn);
+    lv_obj_set_width(s_cyn_lbl, 96);
+    lv_obj_set_style_text_align(s_cyn_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(s_cyn_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_center(s_cyn_lbl);
+    cyn_sync_style();
+    lv_obj_add_event_cb(s_cyn_btn, cyn_cb, LV_EVENT_CLICKED, NULL);
+
     lv_obj_t *back = lv_button_create(s_settings);
-    lv_obj_set_size(back, 136, 42);
-    lv_obj_align(back, LV_ALIGN_TOP_MID, 78, 180);
+    lv_obj_set_size(back, 92, 42);
+    lv_obj_align(back, LV_ALIGN_TOP_MID, 105, 180);
     lv_obj_set_style_radius(back, 21, 0);
     lv_obj_set_style_bg_color(back, lv_color_hex(COL_BTN_PRI_BG), 0);
     lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
@@ -504,7 +545,7 @@ static void build_settings(void)
     lv_obj_t *bk = lv_label_create(back);
     lv_obj_set_style_text_font(bk, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(bk, lv_color_white(), 0);
-    lv_label_set_text(bk, "Back to Face");
+    lv_label_set_text(bk, "Home");
     lv_obj_center(bk);
     lv_obj_add_event_cb(back, back_cb, LV_EVENT_CLICKED, NULL);
 
@@ -557,7 +598,7 @@ void lvgl_show_settings(void)
         lv_timer_delete(s_refresh_timer);
         s_refresh_timer = NULL;
     }
-    if (s_refresh_lbl) lv_label_set_text(s_refresh_lbl, "Refresh Badge");
+    if (s_refresh_lbl) lv_label_set_text(s_refresh_lbl, "Badge");
     if (s_bright_slider) lv_slider_set_value(s_bright_slider, g_user_bright, LV_ANIM_OFF);
     if (s_bright_val) lv_label_set_text_fmt(s_bright_val, "%d%%", g_user_bright);
     lv_screen_load(s_settings);

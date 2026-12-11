@@ -1091,6 +1091,7 @@
         <button class="ctrl-btn unlock-btn" id="btnUnlockToggle">🔓 15s 解锁倒计时</button>
         <button class="ctrl-btn" id="btnBootPreview">🚀 预览开机动画</button>
         <button class="ctrl-btn" id="btnHoloPreview">🖐 预览全息挥手</button>
+        <button class="ctrl-btn" id="btnCynToggle" style="border-color:rgba(255,212,59,0.45);color:#ffe066;">💛 Cyn 模式 (Solver)</button>
       </div>
     </div>
 
@@ -1331,9 +1332,45 @@
         }
       });
 
-      // ── Boot Animation & Autonomous Holo-Wave Preview State ──
+      // ── Boot Animation, Holo-Wave & Cyn Mode (Absolute Solver) State ──
       const btnBootPreview = document.getElementById('btnBootPreview');
       const btnHoloPreview = document.getElementById('btnHoloPreview');
+      const btnCynToggle = document.getElementById('btnCynToggle');
+      let cynMode = false;
+      const cynState = {
+        angle: 0,
+        tilt: 0,
+        tiltTarget: 0.24,
+        nextTiltMs: 0,
+        glitchUntil: 0,
+        nextGlitchMs: 0,
+        xFlashUntil: 0,
+        bubIdx: 0,
+        nextBubMs: 0,
+      };
+      const CYN_LINES = ['Giggle.', 'CALLBACK PING', '[NULL]', 'ADMIN: CYN', 'Light sip.', 'Eager beaver.'];
+
+      btnCynToggle.addEventListener('click', () => {
+        setPage(0);
+        cynMode = !cynMode;
+        btnCynToggle.classList.toggle('active', cynMode);
+        btnCynToggle.textContent = cynMode ? '💛 Cyn 模式：ON' : '💛 Cyn 模式 (Solver)';
+        if (cynMode) {
+          const now = performance.now();
+          cynState.tiltTarget = 0.26;
+          cynState.nextTiltMs = now + 2200;
+          cynState.glitchUntil = now + 380;
+          cynState.nextGlitchMs = now + 4500;
+          cynState.bubIdx = 0;
+          cynState.nextBubMs = now + 3200;
+          updateAmbientGlow(1.0, 0.80, 0.16);
+          moodStatusNote.textContent = '当前：ADMIN: CYN · Absolute Solver';
+        } else {
+          const m = MOODS[currentMoodKey];
+          updateAmbientGlow(m.rgb[0], m.rgb[1], m.rgb[2]);
+          moodStatusNote.textContent = `当前：${m.label}`;
+        }
+      });
       let bootStart = 0;   // >0 while boot animation plays (2.1s)
       let holoStart = 0;   // >0 while holo-wave plays (5.2s)
       let holoSecA = 0, holoSecB = 1;
@@ -1733,7 +1770,77 @@
         ctx.restore();
       }
 
-      function drawFrostedBubble(ctx, text) {
+      // ── Iconic Murder Drones Absolute Solver Emblem (Hexagon + 3 Manipulator Axes) ──
+      function drawSolverSymbol(ctx, cx, cy, r, rot, alpha = 1) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#ffe066';
+        ctx.fillStyle = '#fff3b0';
+        ctx.shadowColor = 'rgba(255, 204, 34, 0.95)';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = Math.max(2.2, r * 0.105);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        const hexPath = (rad) => {
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const a = (Math.PI / 3) * i - Math.PI / 6;
+            const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        };
+        hexPath(r * 0.42);
+        ctx.stroke();
+        hexPath(r * 0.20);
+        ctx.fill();
+
+        for (let i = 0; i < 3; i++) {
+          ctx.save();
+          ctx.rotate((Math.PI * 2 / 3) * i - Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 0.42);
+          ctx.lineTo(0, -r * 0.86);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 1.12);
+          ctx.lineTo(-r * 0.18, -r * 0.78);
+          ctx.lineTo(0, -r * 0.86);
+          ctx.lineTo(r * 0.18, -r * 0.78);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.13, -r * 0.62);
+          ctx.lineTo(r * 0.13, -r * 0.62);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // ── Cyn Mode Golden X Visor Eye (Murder Drone combat flash) ──
+      function drawCynXVisor(ctx, cx, cy, w, h, alpha = 1) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#ffe066';
+        ctx.shadowColor = 'rgba(255, 200, 20, 0.95)';
+        ctx.shadowBlur = 24;
+        ctx.lineWidth = 16;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - w, cy - h);
+        ctx.lineTo(cx + w, cy + h);
+        ctx.moveTo(cx + w, cy - h);
+        ctx.lineTo(cx - w, cy + h);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawFrostedBubble(ctx, text, goldTheme = false) {
         if (!text) return;
         ctx.save();
         ctx.font = '600 16px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -1743,17 +1850,17 @@
         const bx = CX - bw / 2;
         const by = 354;
 
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        ctx.shadowColor = goldTheme ? 'rgba(255, 204, 34, 0.35)' : 'rgba(0, 0, 0, 0.65)';
         ctx.shadowBlur = 16;
-        ctx.fillStyle = '#141820';
-        ctx.strokeStyle = '#485468';
+        ctx.fillStyle = goldTheme ? '#18140a' : '#141820';
+        ctx.strokeStyle = goldTheme ? 'rgba(255, 212, 59, 0.78)' : '#485468';
         ctx.lineWidth = 1.25;
         drawRoundRectPath(ctx, bx, by, bw, bh, bh / 2);
         ctx.fill();
         ctx.stroke();
 
         ctx.shadowBlur = 0;
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = goldTheme ? '#fff2b2' : '#ffffff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, CX, by + bh / 2 + 0.5);
@@ -2227,6 +2334,7 @@
         }
         const isPetting = faceAnim.pet > 0.16;
         const target = isPetting ? PET_MOOD : MOODS[currentMoodKey];
+        const effRgb = cynMode ? [1.0, 0.80, 0.16] : target.rgb;
 
         // Smooth lerp parameters on mood transitions (frame-rate independent)
         const k = kStep(0.13);
@@ -2236,7 +2344,32 @@
         faceAnim.breathe = lerp(faceAnim.breathe, target.breathe, kStep(0.08));
         faceAnim.blushAmt = lerp(faceAnim.blushAmt, target.blush ? 1.0 : 0.0, kStep(0.1));
         for (let i = 0; i < 3; i++) {
-          faceAnim.rgb[i] = lerp(faceAnim.rgb[i], target.rgb[i], kStep(0.1));
+          faceAnim.rgb[i] = lerp(faceAnim.rgb[i], effRgb[i], kStep(0.1));
+        }
+
+        // Update Cyn mechanical head-tilt, Solver rotation & occasional glitch/X-flash
+        let cynGlitch = false, cynXFlash = false;
+        if (cynMode) {
+          cynState.angle += dt * 0.85;
+          if (now >= cynState.nextTiltMs) {
+            const angles = [-0.36, -0.22, 0.24, 0.38, -0.30, 0.18];
+            cynState.tiltTarget = angles[Math.floor(Math.random() * angles.length)];
+            cynState.nextTiltMs = now + 1800 + Math.random() * 2400;
+          }
+          cynState.tilt = lerp(cynState.tilt, holoStart > 0 ? 0 : cynState.tiltTarget, kStep(0.18));
+          if (now >= cynState.nextGlitchMs) {
+            cynState.glitchUntil = now + 240 + Math.random() * 220;
+            if (Math.random() < 0.45) cynState.xFlashUntil = now + 340;
+            cynState.nextGlitchMs = now + 4200 + Math.random() * 4500;
+          }
+          if (now >= cynState.nextBubMs) {
+            cynState.bubIdx = (cynState.bubIdx + 1) % CYN_LINES.length;
+            cynState.nextBubMs = now + 3600 + Math.random() * 2200;
+          }
+          cynGlitch = (now < cynState.glitchUntil);
+          cynXFlash = (now < cynState.xFlashUntil) && !isPetting && !(holoStart > 0);
+        } else {
+          cynState.tilt = lerp(cynState.tilt, 0, kStep(0.16));
         }
 
         // Blink logic
@@ -2471,8 +2604,14 @@
 
         fctx.save();
         fctx.translate(CX, EYEY);
+        if (Math.abs(cynState.tilt) > 0.005) fctx.rotate(cynState.tilt);
         fctx.scale(sc, sc);
         fctx.translate(-CX, -EYEY);
+
+        // Faint rotating background Solver watermark in Cyn Mode
+        if (cynMode && !holoActive) {
+          drawSolverSymbol(fctx, CX + dx * 0.4, oy, 128, -cynState.angle * 0.45, cynGlitch ? 0.16 : 0.075);
+        }
 
         // Rosy Blush (smoothly tweened alpha + radius on boot, mood switch, and petting!)
         const wantBlushAlpha = target.blush
@@ -2501,11 +2640,32 @@
           }
         }
 
-        // Draw Left & Right Eyes
-        drawEye(fctx, exL, oy, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
-        drawEye(fctx, exR, oy, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
+        // Draw Left & Right Eyes (Cyn Mode: Gold eye + rotating Right-Eye Absolute Solver or X Visor flash!)
+        const gJitterX = cynGlitch ? (Math.random() - 0.5) * 14 : 0;
+        const gJitterY = cynGlitch ? (Math.random() - 0.5) * 6 : 0;
+        if (cynXFlash) {
+          drawCynXVisor(fctx, CX + dx + gJitterX, oy + gJitterY, 82, 54, 0.96);
+        } else if (cynMode && !isPetting) {
+          drawEye(fctx, exL + gJitterX, oy + gJitterY, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
+          drawSolverSymbol(fctx, exR - gJitterX * 0.6, oy + gJitterY, 44 * (0.94 + 0.06 * Math.sin(faceAnim.t * 0.09)), cynState.angle, 0.98);
+        } else {
+          drawEye(fctx, exL + gJitterX, oy + gJitterY, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
+          drawEye(fctx, exR + gJitterX, oy + gJitterY, target.shape, faceAnim.hw, faceAnim.hh, openK, faceAnim.glow, faceAnim.rgb);
+        }
 
         fctx.restore();
+
+        // Subtle horizontal glitch scanline slices during Cyn glitch burst
+        if (cynGlitch) {
+          fctx.save();
+          for (let i = 0; i < 4; i++) {
+            const sy = 120 + Math.random() * 220;
+            const sh = 3 + Math.random() * 8;
+            fctx.fillStyle = i % 2 === 0 ? 'rgba(255, 212, 59, 0.24)' : 'rgba(0, 0, 0, 0.65)';
+            fctx.fillRect(0, sy, W, sh);
+          }
+          fctx.restore();
+        }
 
         // Sweat drop (busy / hot)
         if (target.sweat) {
@@ -2540,8 +2700,10 @@
             const col = idx === 1 ? '#ff85b3' : '#ffadd1';
             drawPixelHeart(fctx, CX + oxOff, 374 + bob, pulse, 0.95, col);
           });
+        } else if (!holoActive && cynMode) {
+          drawFrostedBubble(fctx, CYN_LINES[cynState.bubIdx], true);
         } else if (!holoActive && target.bubble) {
-          drawFrostedBubble(fctx, target.bubble);
+          drawFrostedBubble(fctx, target.bubble, false);
         }
 
         // Overlay Front-Facing 2.5D Curved Holographic Console + Expanding Page Card + Doraemon Round Paw
